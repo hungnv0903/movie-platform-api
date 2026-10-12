@@ -23,6 +23,8 @@ import { AvatarsModule } from './avatars/avatars.module.js';
 import { PermissionsModule } from './permissions/permissions.module.js';
 import { CrawlerHistoryModule } from './crawler-history/crawler-history.module.js';
 import { DatabaseModule } from './database/database.module.js';
+import { CacheModule as CacheAdminController } from './cache/cache.module.js';
+import { TmdbModule } from './tmdb/tmdb.module.js';
 
 @Module({
   imports: [
@@ -57,6 +59,7 @@ import { DatabaseModule } from './database/database.module.js';
         ],
       }),
     }),
+    AuthModule,
     PermissionsModule,
     CrawlerHistoryModule,
     DatabaseModule,
@@ -64,7 +67,6 @@ import { DatabaseModule } from './database/database.module.js';
     CategoriesModule,
     CountriesModule,
     CrawlerModule,
-    AuthModule,
     UsersModule,
     CommentsModule,
     ActorsModule,
@@ -73,6 +75,8 @@ import { DatabaseModule } from './database/database.module.js';
     PlaylistsModule,
     FilmReportsModule,
     AvatarsModule,
+    CacheAdminController,
+    TmdbModule,
   ],
   controllers: [AppController],
   providers: [

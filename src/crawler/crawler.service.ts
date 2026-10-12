@@ -6,10 +6,13 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { Model } from 'mongoose';
 import { Movie, MovieSchema } from '../schemas/movie.schema.js';
+import { Actor } from '../schemas/actor.schema.js';
 import { CrawlerHistory } from '../schemas/crawler-history.schema.js';
 import { CrawlerHistoryService } from '../crawler-history/crawler-history.service.js';
 import { Category } from '../schemas/category.schema.js';
 import { Country } from '../schemas/country.schema.js';
+import { TmdbService } from '../tmdb/tmdb.service.js';
+import { slugify } from '../utils/slugify.js';
 import axios from 'axios';
 
 interface PhimApiListItem {
@@ -60,11 +63,13 @@ export class CrawlerService {
 
   constructor(
     @InjectModel(Movie.name) private movieModel: Model<Movie>,
+    @InjectModel(Actor.name) private actorModel: Model<Actor>,
     @InjectModel(Category.name) private categoryModel: Model<Category>,
     @InjectModel(Country.name) private countryModel: Model<Country>,
     private configService: ConfigService,
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
     private crawlerHistoryService: CrawlerHistoryService,
+    private tmdbService: TmdbService,
   ) {}
 
   @Cron(CronExpression.EVERY_30_MINUTES)
@@ -119,12 +124,14 @@ export class CrawlerService {
     }
   }
 
-  async syncRecentMovies(page: number = 1): Promise<SyncRecentMoviesResult> {
+  async syncRecentMovies(page: number = 1, force = false): Promise<SyncRecentMoviesResult> {
     const cacheKey = `crawler:recent:movies:${page}`;
-    const cached = await this.cacheManager.get<SyncRecentMoviesResult>(cacheKey);
-    if (cached) {
-      this.logger.debug(`Cache HIT for ${cacheKey}`);
-      return cached;
+    if (!force) {
+      const cached = await this.cacheManager.get<SyncRecentMoviesResult>(cacheKey);
+      if (cached) {
+        this.logger.debug(`Cache HIT for ${cacheKey}`);
+        return cached;
+      }
     }
 
     const startTime = Date.now();
@@ -209,6 +216,23 @@ export class CrawlerService {
           countIds.push(country._id);
         }
 
+        // Đồng bộ danh sách diễn viên và cào ảnh từ TMDB
+        const actorRefIds: any[] = [];
+        if (Array.isArray(movieData.actor) && movieData.actor.length > 0) {
+          for (const rawName of movieData.actor) {
+            const cleanName = typeof rawName === 'string' ? rawName.trim() : '';
+            if (!cleanName || cleanName === 'Đang cập nhật' || cleanName.length < 2) continue;
+            try {
+              const actorDoc = await this.syncOrCreateActorWithAvatar(cleanName);
+              if (actorDoc) {
+                actorRefIds.push(actorDoc._id);
+              }
+            } catch (actorErr) {
+              this.logger.warn(`Lỗi đồng bộ diễn viên "${cleanName}": ${actorErr}`);
+            }
+          }
+        }
+
         await this.movieModel.findOneAndUpdate(
           { slug: movieData.slug },
           {
@@ -233,6 +257,7 @@ export class CrawlerService {
             showtimes: movieData.showtimes,
             year: movieData.year,
             actor: movieData.actor,
+            actor_refs: actorRefIds,
             director: movieData.director,
             category: catIds,
             country: countIds,
@@ -400,5 +425,67 @@ export class CrawlerService {
   private getPhimApiUrl(path: string) {
     const baseUrl = this.configService.getOrThrow<string>('FILM_API_BASE_URL');
     return `${baseUrl.replace(/\/$/, '')}${path}`;
+  }
+
+  /**
+   * Tìm hoặc tạo mới diễn viên, đồng thời cào ảnh từ TMDB nếu chưa có
+   */
+  async syncOrCreateActorWithAvatar(name: string): Promise<Actor | null> {
+    const cleanName = name.trim();
+    if (!cleanName) return null;
+
+    const actorSlug = slugify(cleanName);
+    let actor = await this.actorModel.findOne({
+      $or: [{ slug: actorSlug }, { name: new RegExp(`^${cleanName}$`, 'i') }],
+    });
+
+    if (actor) {
+      // Nếu diễn viên đã có trong hệ thống nhưng chưa có ảnh hoặc đang dùng placeholder, cào từ TMDB
+      if (!actor.avatar || actor.avatar.includes('ui-avatars.com')) {
+        try {
+          const tmdb = await this.tmdbService.searchPerson(cleanName);
+          if (tmdb?.avatarUrl) {
+            actor.avatar = tmdb.avatarUrl;
+            if ((!actor.bio || actor.bio.length < 20) && tmdb.bio) actor.bio = tmdb.bio;
+            if (!actor.nationality && tmdb.nationality) actor.nationality = tmdb.nationality;
+            if (!actor.birth_date && tmdb.birthday) actor.birth_date = tmdb.birthday;
+            await actor.save();
+          }
+        } catch {
+          // Bỏ qua lỗi TMDB nếu gặp sự cố mạng
+        }
+      }
+      return actor;
+    }
+
+    // Nếu chưa có diễn viên -> cào ảnh từ TMDB và tạo mới
+    let avatarUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(cleanName)}&background=6d28d9&color=fff`;
+    let bio = '';
+    let nationality = '';
+    let birthDate: Date | undefined;
+
+    try {
+      const tmdb = await this.tmdbService.searchPerson(cleanName);
+      if (tmdb?.avatarUrl) {
+        avatarUrl = tmdb.avatarUrl;
+      }
+      if (tmdb?.bio) bio = tmdb.bio;
+      if (tmdb?.nationality) nationality = tmdb.nationality;
+      if (tmdb?.birthday) birthDate = tmdb.birthday;
+    } catch {
+      // Dùng fallback placeholder
+    }
+
+    actor = await this.actorModel.create({
+      name: cleanName,
+      slug: actorSlug,
+      avatar: avatarUrl,
+      bio,
+      nationality,
+      birth_date: birthDate,
+      is_public: true,
+    });
+
+    return actor;
   }
 }

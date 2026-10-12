@@ -1,7 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Movie } from '../schemas/movie.schema.js';
+import { CreateMovieDto } from './dto/create-movie.dto.js';
+import { UpdateMovieDto } from './dto/update-movie.dto.js';
 
 export interface MovieFilterOptions {
   page?: number;
@@ -13,6 +15,8 @@ export interface MovieFilterOptions {
   year?: number;
   sort?: string;
   keyword?: string;
+  actor?: string;
+  is_public?: boolean;
 }
 
 @Injectable()
@@ -26,21 +30,39 @@ export class MoviesService {
       category,
       country,
       type,
-      status = 'completed',
+      status,
       year,
       sort = '-createdAt',
       keyword,
+      actor,
+      is_public,
     } = options;
 
     const skip = (page - 1) * limit;
-    const query: any = { status };
+    const query: any = {};
+
+    if (status && status !== 'all') {
+      query.status = status;
+    }
+
+    if (is_public !== undefined) {
+      query.is_public = is_public;
+    }
 
     if (category) {
-      query.category = category;
+      if (Types.ObjectId.isValid(category)) {
+        query.category = new Types.ObjectId(category);
+      } else {
+        query.category = category;
+      }
     }
 
     if (country) {
-      query.country = country;
+      if (Types.ObjectId.isValid(country)) {
+        query.country = new Types.ObjectId(country);
+      } else {
+        query.country = country;
+      }
     }
 
     if (type) {
@@ -53,6 +75,20 @@ export class MoviesService {
 
     if (keyword) {
       query.name = { $regex: keyword, $options: 'i' };
+    }
+
+    if (actor && actor.trim()) {
+      const trimmedActor = actor.trim();
+      if (Types.ObjectId.isValid(trimmedActor)) {
+        const actorObjId = new Types.ObjectId(trimmedActor);
+        query.$or = query.$or || [];
+        query.$or.push(
+          { actor_refs: actorObjId },
+          { actor: { $regex: trimmedActor, $options: 'i' } }
+        );
+      } else {
+        query.actor = { $regex: trimmedActor, $options: 'i' };
+      }
     }
 
     // Parse sort parameter (e.g., '-createdAt', 'year', '-view', 'name')
@@ -71,6 +107,7 @@ export class MoviesService {
         .sort(sortOptions)
         .populate('category')
         .populate('country')
+        .populate('actor_refs')
         .exec(),
       this.movieModel.countDocuments(query).exec(),
     ]);
@@ -84,17 +121,47 @@ export class MoviesService {
   }
 
   async findBySlug(slug: string) {
-    return this.movieModel
+    const movie = await this.movieModel
       .findOne({ slug })
       .populate('category')
       .populate('country')
       .populate('actor_refs')
       .exec();
+    if (!movie) throw new NotFoundException(`Phim với slug ${slug} không tồn tại`);
+    return movie;
+  }
+
+  async findById(id: string) {
+    const movie = await this.movieModel
+      .findById(id)
+      .populate('category')
+      .populate('country')
+      .populate('actor_refs')
+      .exec();
+    if (!movie) throw new NotFoundException(`Phim với ID ${id} không tồn tại`);
+    return movie;
+  }
+
+  async create(dto: CreateMovieDto) {
+    const movie = new this.movieModel(dto);
+    return movie.save();
+  }
+
+  async update(id: string, dto: UpdateMovieDto) {
+    const movie = await this.movieModel.findByIdAndUpdate(id, dto, { new: true }).exec();
+    if (!movie) throw new NotFoundException(`Phim với ID ${id} không tồn tại`);
+    return movie;
+  }
+
+  async remove(id: string) {
+    const movie = await this.movieModel.findByIdAndDelete(id).exec();
+    if (!movie) throw new NotFoundException(`Phim với ID ${id} không tồn tại`);
+    return { success: true, message: 'Đã xóa phim thành công' };
   }
 
   async search(keyword: string, page: number = 1, limit: number = 20) {
     const skip = (page - 1) * limit;
-    const query = { name: { $regex: keyword, $options: 'i' }, status: 'completed' };
+    const query = { name: { $regex: keyword, $options: 'i' } };
 
     const [items, total] = await Promise.all([
       this.movieModel

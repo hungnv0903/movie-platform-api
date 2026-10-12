@@ -8,12 +8,17 @@ import { Country, CountrySchema } from '../schemas/country.schema.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { CrawlerHistoryModule } from '../crawler-history/crawler-history.module.js';
 
+import { Actor, ActorSchema } from '../schemas/actor.schema.js';
+import { TmdbModule } from '../tmdb/tmdb.module.js';
+
 @Module({
   imports: [
     AuthModule,
     CrawlerHistoryModule,
+    TmdbModule,
     MongooseModule.forFeature([
       { name: Movie.name, schema: MovieSchema },
+      { name: Actor.name, schema: ActorSchema },
       { name: Category.name, schema: CategorySchema },
       { name: Country.name, schema: CountrySchema },
     ]),

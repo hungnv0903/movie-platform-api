@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, Global } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
@@ -8,6 +8,7 @@ import { AuthService } from './auth.service.js';
 import { JwtStrategy } from './jwt.strategy.js';
 import { User, UserSchema } from '../schemas/user.schema.js';
 
+@Global()
 @Module({
   imports: [
     MongooseModule.forFeature([{ name: User.name, schema: UserSchema }]),
@@ -37,6 +38,6 @@ import { User, UserSchema } from '../schemas/user.schema.js';
       inject: [ConfigService],
     },
   ],
-  exports: [JwtModule, PassportModule, 'REFRESH_TOKEN_SERVICE'],
+  exports: [JwtModule, PassportModule, AuthService, 'REFRESH_TOKEN_SERVICE'],
 })
 export class AuthModule {}

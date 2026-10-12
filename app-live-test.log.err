@@ -1,0 +1,36 @@
+[31m[Nest] 21632  - [39m10/04/2026, 3:23:02 PM [31m  ERROR[39m [38;5;3m[ExceptionHandler] [39mUnknownDependenciesException [Error]: Nest can't resolve dependencies of the JwtAuthGuard (?). Please make sure that the argument AuthModuleOptions at index [0] is available in the MoviesModule module.
+
+Potential solutions:
+- Is MoviesModule a valid NestJS module?
+- If AuthModuleOptions is a provider, is it part of the current MoviesModule?
+- If AuthModuleOptions is exported from a separate @Module, is that module imported within MoviesModule?
+  @Module({
+    imports: [ /* the Module containing AuthModuleOptions */ ]
+  })
+
+For more common dependency resolution issues, see: https://docs.nestjs.com/faq/common-errors
+    at Injector.lookupComponentInParentModules [90m(file:///C:/Users/Lenovo/Desktop/MyApp/tech.film/backend/[39mnode_modules/[4m@nestjs[24m/core/injector/injector.js:327:19[90m)[39m
+[90m    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)[39m
+    at async resolveParam [90m(file:///C:/Users/Lenovo/Desktop/MyApp/tech.film/backend/[39mnode_modules/[4m@nestjs[24m/core/injector/injector.js:150:38[90m)[39m
+    at async Promise.all (index 0)
+    at async Injector.resolveConstructorParams [90m(file:///C:/Users/Lenovo/Desktop/MyApp/tech.film/backend/[39mnode_modules/[4m@nestjs[24m/core/injector/injector.js:182:27[90m)[39m
+    at async Injector.loadInstance [90m(file:///C:/Users/Lenovo/Desktop/MyApp/tech.film/backend/[39mnode_modules/[4m@nestjs[24m/core/injector/injector.js:76:13[90m)[39m
+    at async Injector.loadInjectable [90m(file:///C:/Users/Lenovo/Desktop/MyApp/tech.film/backend/[39mnode_modules/[4m@nestjs[24m/core/injector/injector.js:103:9[90m)[39m
+    at async [90mfile:///C:/Users/Lenovo/Desktop/MyApp/tech.film/backend/[39mnode_modules/[4m@nestjs[24m/core/injector/instance-loader.js:87:13
+    at async Promise.all (index 0)
+    at async InstanceLoader.createInstancesOfInjectables [90m(file:///C:/Users/Lenovo/Desktop/MyApp/tech.film/backend/[39mnode_modules/[4m@nestjs[24m/core/injector/instance-loader.js:86:9[90m)[39m {
+  type: [32m'JwtAuthGuard'[39m,
+  context: {
+    index: [33m0[39m,
+    dependencies: [
+      [36m[class AuthModuleOptions][39m
+    ],
+    name: [36m[class AuthModuleOptions][39m
+  },
+  metadata: {
+    id: [32m'a546105c8095fc8e64581'[39m
+  },
+  moduleRef: {
+    id: [32m'66fdb3601c5bdbcc7d81d'[39m
+  }
+}

@@ -71,6 +71,9 @@ export class AuthService {
   }
 
   async refresh(dto: RefreshTokenDto) {
+    if (!dto.refresh_token) {
+      throw new UnauthorizedException('Refresh token không tồn tại');
+    }
     try {
       const payload = this.refreshTokenService.verify(dto.refresh_token) as {
         sub: string;

@@ -3,7 +3,7 @@ import {
   UseGuards, Query, Request,
 } from '@nestjs/common';
 import {
-  ApiTags, ApiOperation, ApiBearerAuth, ApiParam,
+  ApiTags, ApiOperation, ApiBearerAuth, ApiParam, ApiQuery,
 } from '@nestjs/swagger';
 import { UsersService } from './users.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
@@ -17,18 +17,23 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Lấy danh sách người dùng' })
+  @ApiOperation({ summary: 'Lấy danh sách người dùng (Admin)' })
+  @ApiQuery({ name: 'search', required: false, description: 'Tìm theo username, email, name' })
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
-  findAll(@Query('page') page?: string, @Query('limit') limit?: string) {
-    return this.usersService.findAll(Number(page) || 1, Number(limit) || 20);
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  findAll(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.usersService.findAll(Number(page) || 1, Number(limit) || 20, search);
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Lấy thông tin người dùng theo ID' })
+  @ApiOperation({ summary: 'Lấy thông tin người dùng theo ID (Admin)' })
   @ApiBearerAuth()
   @ApiParam({ name: 'id', description: 'ID của người dùng' })
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RoleGuard)
   findOne(@Param('id') id: string) {
     return this.usersService.findById(id);
   }

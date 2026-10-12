@@ -1,10 +1,12 @@
-import { Controller, Post, Get, Put, Delete, Param, Query, Body, Req } from '@nestjs/common';
+import { Controller, Post, Get, Put, Delete, Param, Query, Body, Req, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import { AvatarsService } from './avatars.service.js';
 import { CreateTypeAvatarDto } from './dto/create-type-avatar.dto.js';
 import { UpdateTypeAvatarDto } from './dto/update-type-avatar.dto.js';
 import { CreateImgAvatarDto } from './dto/create-img-avatar.dto.js';
 import { UpdateImgAvatarDto } from './dto/update-img-avatar.dto.js';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RoleGuard } from '../auth/role.guard.js';
 
 @ApiTags('avatars')
 @Controller('avatars')
@@ -16,6 +18,7 @@ export class AvatarsController {
   @ApiOperation({ summary: 'Tạo loại avatar mới (Admin)' })
   @ApiBody({ type: CreateTypeAvatarDto })
   @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RoleGuard)
   createTypeAvatar(@Body() dto: CreateTypeAvatarDto) {
     return this.avatarsService.createTypeAvatar(dto);
   }
@@ -39,6 +42,7 @@ export class AvatarsController {
   @ApiParam({ name: 'id', required: true })
   @ApiBody({ type: UpdateTypeAvatarDto })
   @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RoleGuard)
   updateTypeAvatar(@Param('id') id: string, @Body() dto: UpdateTypeAvatarDto) {
     return this.avatarsService.updateTypeAvatar(id, dto);
   }
@@ -47,6 +51,7 @@ export class AvatarsController {
   @ApiOperation({ summary: 'Xóa loại avatar (Admin)' })
   @ApiParam({ name: 'id', required: true })
   @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RoleGuard)
   removeTypeAvatar(@Param('id') id: string) {
     return this.avatarsService.removeTypeAvatar(id);
   }
@@ -56,6 +61,7 @@ export class AvatarsController {
   @ApiOperation({ summary: 'Tạo avatar mới (Admin)' })
   @ApiBody({ type: CreateImgAvatarDto })
   @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RoleGuard)
   createImgAvatar(@Body() dto: CreateImgAvatarDto) {
     return this.avatarsService.createImgAvatar(dto);
   }
@@ -83,6 +89,7 @@ export class AvatarsController {
   @ApiParam({ name: 'id', required: true })
   @ApiBody({ type: UpdateImgAvatarDto })
   @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RoleGuard)
   updateImgAvatar(@Param('id') id: string, @Body() dto: UpdateImgAvatarDto) {
     return this.avatarsService.updateImgAvatar(id, dto);
   }
@@ -91,6 +98,7 @@ export class AvatarsController {
   @ApiOperation({ summary: 'Xóa avatar (Admin)' })
   @ApiParam({ name: 'id', required: true })
   @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RoleGuard)
   removeImgAvatar(@Param('id') id: string) {
     return this.avatarsService.removeImgAvatar(id);
   }

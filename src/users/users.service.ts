@@ -10,11 +10,20 @@ import * as bcrypt from 'bcrypt';
 export class UsersService {
   constructor(@InjectModel(User.name) private userModel: Model<User>) {}
 
-  async findAll(page: number = 1, limit: number = 20) {
+  async findAll(page: number = 1, limit: number = 20, search?: string) {
     const skip = (page - 1) * limit;
+    const filter: any = {};
+    if (search && search.trim()) {
+      const regex = new RegExp(search.trim(), 'i');
+      filter.$or = [
+        { username: regex },
+        { email: regex },
+        { name: regex },
+      ];
+    }
     const [data, total] = await Promise.all([
-      this.userModel.find().skip(skip).limit(limit).select('-password').exec(),
-      this.userModel.countDocuments().exec(),
+      this.userModel.find(filter).skip(skip).limit(limit).select('-password').exec(),
+      this.userModel.countDocuments(filter).exec(),
     ]);
     return { page, limit, total, totalPages: Math.ceil(total / limit), data };
   }

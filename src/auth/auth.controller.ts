@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Body, UseGuards, Request, Res } from '@nestjs/common';
+import { Controller, Post, Get, Body, UseGuards, Request, Req, Res, UnauthorizedException } from '@nestjs/common';
 import * as Express from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthService } from './auth.service.js';
@@ -21,7 +21,7 @@ export class AuthController {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      maxAge: 15 * 60 * 1000, // 15 phút
+      maxAge: 24 * 60 * 60 * 1000, // 24 giờ (1 ngày)
     });
     res.cookie('refresh_token', result.refresh_token, {
       httpOnly: true,
@@ -30,8 +30,7 @@ export class AuthController {
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 ngày
     });
 
-    // Không trả token trong body nữa (chỉ trả user)
-    const { access_token, refresh_token, ...rest } = result;
+    const { refresh_token, ...rest } = result;
     return rest;
   }
 
@@ -44,39 +43,50 @@ export class AuthController {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      maxAge: 15 * 60 * 1000,
+      maxAge: 24 * 60 * 60 * 1000, // 24 giờ (1 ngày)
     });
     res.cookie('refresh_token', result.refresh_token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
+      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 ngày
     });
 
-    const { access_token, refresh_token, ...rest } = result;
+    const { refresh_token, ...rest } = result;
     return rest;
   }
 
   @Post('refresh')
   @ApiOperation({ summary: 'Làm mới Access Token bằng Refresh Token' })
-  async refresh(@Body() dto: RefreshTokenDto, @Res({ passthrough: true }) res: Express.Response) {
-    const result = await this.authService.refresh(dto);
+  async refresh(
+    @Body() dto: RefreshTokenDto,
+    @Req() req: Express.Request,
+    @Res({ passthrough: true }) res: Express.Response,
+  ) {
+    const token = dto.refresh_token || (req as any).cookies?.refresh_token;
+    if (!token) {
+      throw new UnauthorizedException('Không tìm thấy refresh token');
+    }
+
+    const result = await this.authService.refresh({ refresh_token: token });
 
     res.cookie('access_token', result.access_token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      maxAge: 15 * 60 * 1000,
+      maxAge: 24 * 60 * 60 * 1000, // 24 giờ (1 ngày)
     });
     res.cookie('refresh_token', result.refresh_token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
+      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 ngày
     });
 
-    const { access_token, refresh_token, ...rest } = result;
-    return rest;
+    return {
+      message: result.message,
+      access_token: result.access_token,
+    };
   }
 
   @Post('logout')
