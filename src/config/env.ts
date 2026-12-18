@@ -21,11 +21,68 @@ const REQUIRED_ENV_VARS = [
   'ADMIN_ROLE',
 ];
 
+const PROD_REQUIRED_ENV_VARS = [
+  'CORS_ORIGINS',
+  'JWT_REFRESH_SECRET',
+  'REDIS_PASSWORD',
+];
+
+function isPlaceholder(value: string): boolean {
+  const trimmed = value.trim();
+  return /^<.*>$/.test(trimmed) || /^(changeme|replace[-_ ]me|your[-_ ].+)$/i.test(trimmed);
+}
+
 export function validateEnv() {
-  const missing = REQUIRED_ENV_VARS.filter((name) => !process.env[name]);
+  const isProd = process.env.NODE_ENV === 'production';
+  const required = isProd
+    ? [...REQUIRED_ENV_VARS, ...PROD_REQUIRED_ENV_VARS]
+    : REQUIRED_ENV_VARS;
+
+  const missing = required.filter((name) => !process.env[name]?.trim());
   if (missing.length > 0) {
     throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
   }
+
+  if (isProd) {
+    const errors: string[] = [];
+
+    for (const name of required) {
+      const value = process.env[name] ?? '';
+      if (isPlaceholder(value)) {
+        errors.push(`${name} must not use a placeholder value`);
+      }
+    }
+
+    const jwtSecret = process.env.JWT_SECRET ?? '';
+    const jwtRefreshSecret = process.env.JWT_REFRESH_SECRET ?? '';
+    if (jwtSecret.length < 32) {
+      errors.push('JWT_SECRET must be at least 32 characters in production');
+    }
+    if (jwtRefreshSecret.length < 32) {
+      errors.push('JWT_REFRESH_SECRET must be at least 32 characters in production');
+    }
+    if (jwtSecret && jwtRefreshSecret && jwtSecret === jwtRefreshSecret) {
+      errors.push('JWT_REFRESH_SECRET must differ from JWT_SECRET in production');
+    }
+
+    const redisPassword = process.env.REDIS_PASSWORD ?? '';
+    if (redisPassword.length < 12) {
+      errors.push('REDIS_PASSWORD must be at least 12 characters in production');
+    }
+
+    const origins = (process.env.CORS_ORIGINS ?? '')
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean);
+    if (origins.length === 0 || origins.includes('*')) {
+      errors.push('CORS_ORIGINS must list explicit allowed origins (no wildcard "*")');
+    }
+
+    if (errors.length > 0) {
+      throw new Error(`Invalid production environment configuration: ${errors.join('; ')}`);
+    }
+  }
+
   return true;
 }
 
