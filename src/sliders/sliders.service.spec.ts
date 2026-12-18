@@ -1,0 +1,120 @@
+import { BadRequestException } from '@nestjs/common';
+import { Types } from 'mongoose';
+import { describe, expect, it, vi } from 'vitest';
+import { SlidersService } from './sliders.service.js';
+
+function makeQuery(result: unknown) {
+  return {
+    sort: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(),
+    select: vi.fn().mockReturnThis(),
+    lean: vi.fn().mockReturnThis(),
+    exec: vi.fn().mockResolvedValue(result),
+  };
+}
+
+describe('SlidersService', () => {
+  it('defaults to latest public movies when no slider setting exists', async () => {
+    const latest = [
+      { _id: new Types.ObjectId(), name: 'Latest 1', is_public: true },
+      { _id: new Types.ObjectId(), name: 'Latest 2', is_public: true },
+    ];
+    const sliderModel = { findOne: vi.fn().mockReturnValue(makeQuery(null)) };
+    const movieModel = { find: vi.fn().mockReturnValue(makeQuery(latest)) };
+
+    const service = new SlidersService(sliderModel as never, movieModel as never);
+    const res = await service.getHomeSlider();
+
+    expect(res.mode).toBe('latest');
+    expect(res.limit).toBe(6);
+    expect(res.movies).toEqual(latest);
+  });
+
+  it('returns manually selected movies in the configured order', async () => {
+    const idA = new Types.ObjectId();
+    const idB = new Types.ObjectId();
+    const sliderModel = {
+      findOne: vi.fn().mockReturnValue(
+        makeQuery({ mode: 'manual', limit: 6, movie_ids: [idB, idA] }),
+      ),
+    };
+    const movieModel = {
+      find: vi.fn().mockReturnValue(
+        makeQuery([
+          { _id: idA, name: 'Movie A', is_public: true },
+          { _id: idB, name: 'Movie B', is_public: true },
+        ]),
+      ),
+    };
+
+    const service = new SlidersService(sliderModel as never, movieModel as never);
+    const res = await service.getHomeSlider();
+
+    expect(res.mode).toBe('manual');
+    expect(res.movies.map((m) => (m as { name: string }).name)).toEqual(['Movie B', 'Movie A']);
+  });
+
+  it('falls back to latest movies if manual selection returns empty', async () => {
+    const idA = new Types.ObjectId();
+    const fallbackLatest = [{ _id: new Types.ObjectId(), name: 'Fallback', is_public: true }];
+    const sliderModel = {
+      findOne: vi.fn().mockReturnValue(makeQuery({ mode: 'manual', limit: 6, movie_ids: [idA] })),
+    };
+    const movieModel = {
+      find: vi
+        .fn()
+        .mockReturnValueOnce(makeQuery([]))
+        .mockReturnValueOnce(makeQuery(fallbackLatest)),
+    };
+
+    const service = new SlidersService(sliderModel as never, movieModel as never);
+    const res = await service.getHomeSlider();
+
+    expect(res.movies).toEqual(fallbackLatest);
+  });
+
+  it('rejects invalid movie IDs in updateHomeSlider', async () => {
+    const sliderModel = {
+      findOne: vi.fn().mockReturnValue(makeQuery(null)),
+      findOneAndUpdate: vi.fn(),
+    };
+    const movieModel = { find: vi.fn() };
+
+    const service = new SlidersService(sliderModel as never, movieModel as never);
+    await expect(
+      service.updateHomeSlider({ mode: 'manual', movie_ids: ['not-an-object-id'] }),
+    ).rejects.toThrow(BadRequestException);
+    expect(sliderModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('deduplicates movie_ids while preserving order on updateHomeSlider', async () => {
+    const idA = new Types.ObjectId().toString();
+    const idB = new Types.ObjectId().toString();
+    const findOneAndUpdate = vi.fn().mockReturnValue({ exec: vi.fn().mockResolvedValue({}) });
+    const sliderModel = {
+      findOne: vi
+        .fn()
+        .mockReturnValueOnce(makeQuery(null))
+        .mockReturnValueOnce(makeQuery({ mode: 'manual', limit: 4, movie_ids: [idA, idB] })),
+      findOneAndUpdate,
+    };
+    const movieModel = {
+      find: vi.fn().mockReturnValue(
+        makeQuery([
+          { _id: idA, name: 'A', is_public: true },
+          { _id: idB, name: 'B', is_public: true },
+        ]),
+      ),
+    };
+
+    const service = new SlidersService(sliderModel as never, movieModel as never);
+    const res = await service.updateHomeSlider({
+      mode: 'manual',
+      limit: 4,
+      movie_ids: [idA, idB, idA],
+    });
+
+    expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
+    expect(res.movie_ids).toEqual([idA, idB]);
+  });
+});

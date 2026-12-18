@@ -25,6 +25,7 @@ import { CrawlerHistoryModule } from './crawler-history/crawler-history.module.j
 import { DatabaseModule } from './database/database.module.js';
 import { CacheModule as CacheAdminController } from './cache/cache.module.js';
 import { TmdbModule } from './tmdb/tmdb.module.js';
+import { SlidersModule } from './sliders/sliders.module.js';
 
 @Module({
   imports: [
@@ -77,6 +78,7 @@ import { TmdbModule } from './tmdb/tmdb.module.js';
     AvatarsModule,
     CacheAdminController,
     TmdbModule,
+    SlidersModule,
   ],
   controllers: [AppController],
   providers: [
