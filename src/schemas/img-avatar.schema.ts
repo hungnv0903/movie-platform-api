@@ -14,3 +14,4 @@ export class ImgAvatar extends Document {
 }
 
 export const ImgAvatarSchema = SchemaFactory.createForClass(ImgAvatar);
+ImgAvatarSchema.index({ type_avatar_id: 1 });

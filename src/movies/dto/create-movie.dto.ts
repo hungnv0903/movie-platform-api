@@ -1,4 +1,13 @@
-import { IsNotEmpty, IsOptional, IsString, IsBoolean, IsNumber, IsArray } from 'class-validator';
+import {
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsBoolean,
+  IsNumber,
+  IsArray,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class EpisodeDataDto {
@@ -34,6 +43,8 @@ export class ServerEpisodeDto {
 
   @ApiProperty({ type: [EpisodeDataDto] })
   @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EpisodeDataDto)
   server_data: EpisodeDataDto[];
 }
 
@@ -86,6 +97,7 @@ export class CreateMovieDto {
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
   @IsArray()
+  @IsString({ each: true })
   galleries?: string[];
 
   @ApiPropertyOptional()
@@ -156,30 +168,37 @@ export class CreateMovieDto {
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
   @IsArray()
+  @IsString({ each: true })
   actor?: string[];
 
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
   @IsArray()
+  @IsString({ each: true })
   actor_refs?: string[];
 
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
   @IsArray()
+  @IsString({ each: true })
   director?: string[];
 
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
   @IsArray()
+  @IsString({ each: true })
   category?: string[];
 
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
   @IsArray()
+  @IsString({ each: true })
   country?: string[];
 
   @ApiPropertyOptional({ type: [ServerEpisodeDto] })
   @IsOptional()
   @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ServerEpisodeDto)
   episodes?: ServerEpisodeDto[];
 }

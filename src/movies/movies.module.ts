@@ -3,12 +3,18 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { MoviesController } from './movies.controller.js';
 import { MoviesService } from './movies.service.js';
 import { Movie, MovieSchema } from '../schemas/movie.schema.js';
+import { Category, CategorySchema } from '../schemas/category.schema.js';
+import { Country, CountrySchema } from '../schemas/country.schema.js';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([{ name: Movie.name, schema: MovieSchema }]),
+    MongooseModule.forFeature([
+      { name: Movie.name, schema: MovieSchema },
+      { name: Category.name, schema: CategorySchema },
+      { name: Country.name, schema: CountrySchema },
+    ]),
   ],
   controllers: [MoviesController],
-  providers: [MoviesService]
+  providers: [MoviesService],
 })
 export class MoviesModule {}

@@ -121,3 +121,12 @@ export class Movie extends Document {
   episodes: ServerEpisode[];
 }
 export const MovieSchema = SchemaFactory.createForClass(Movie);
+MovieSchema.index({ year: -1, createdAt: -1 });
+MovieSchema.index({ category: 1 });
+MovieSchema.index({ country: 1 });
+MovieSchema.index({ type: 1 });
+MovieSchema.index({ status: 1 });
+MovieSchema.index({ is_public: 1 });
+MovieSchema.index({ chieurap: 1 });
+MovieSchema.index({ view: -1 });
+MovieSchema.index({ actor_refs: 1 });

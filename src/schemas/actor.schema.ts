@@ -23,6 +23,10 @@ export class Actor extends Document {
 
   @Prop({ default: true })
   is_public: boolean;
+
+  @Prop()
+  tmdb_checked_at?: Date;
 }
 
 export const ActorSchema = SchemaFactory.createForClass(Actor);
+ActorSchema.index({ slug: 1 }, { sparse: true });

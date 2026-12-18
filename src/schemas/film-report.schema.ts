@@ -26,3 +26,5 @@ export class FilmReport extends Document {
 }
 
 export const FilmReportSchema = SchemaFactory.createForClass(FilmReport);
+FilmReportSchema.index({ movie_id: 1 });
+FilmReportSchema.index({ status: 1 });

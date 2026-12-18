@@ -30,7 +30,7 @@ export class User extends Document {
   @Prop({ default: true })
   is_active: boolean;
 
-  @Prop({ enum: ['user', 'admin'], default: 'user' })
+  @Prop({ default: 'user', trim: true })
   role: string;
 }
 export const UserSchema = SchemaFactory.createForClass(User);

@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsString, IsOptional, IsNumber, Min, Max } from 'class-validator';
+import { IsNotEmpty, IsString, IsOptional, IsNumber, IsMongoId, Min, Max } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateCommentDto {
@@ -18,4 +18,9 @@ export class CreateCommentDto {
   @Min(1)
   @Max(10)
   rating?: number;
+
+  @ApiPropertyOptional({ example: '64f1a2b3c4d5e6f7a8b9c0d1', description: 'ID bình luận cha (tùy chọn)' })
+  @IsOptional()
+  @IsMongoId()
+  parent_comment_id?: string;
 }

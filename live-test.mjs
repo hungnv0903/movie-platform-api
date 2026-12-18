@@ -40,8 +40,12 @@ async function main() {
   });
   console.log('DELETE /cache/keys =>', delRes.status, JSON.stringify(await delRes.json()));
 
-  const flush = await fetch(`${base}/cache`, { method: 'DELETE', headers: H });
-  console.log('DELETE /cache (flush) =>', flush.status, JSON.stringify(await flush.json()));
+  if (process.argv.includes('--flush')) {
+    const flush = await fetch(`${base}/cache`, { method: 'DELETE', headers: H });
+    console.log('DELETE /cache (flush) =>', flush.status, JSON.stringify(await flush.json()));
+  } else {
+    console.log('DELETE /cache (flush) => SKIPPED (pass --flush to enable)');
+  }
 
   const noAuth = await fetch(`${base}/cache`);
   console.log('GET /cache (no token) =>', noAuth.status, '(expected 401)');

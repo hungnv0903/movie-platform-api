@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { TypeAvatar } from '../schemas/type-avatar.schema.js';
@@ -15,7 +15,10 @@ export class AvatarsService {
     @InjectModel(ImgAvatar.name) private imgAvatarModel: Model<ImgAvatar>,
   ) {}
 
-  private toObjectId(id: string): Types.ObjectId {
+  private toObjectId(id: string, label = 'ID'): Types.ObjectId {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new BadRequestException(`${label} không hợp lệ`);
+    }
     return new Types.ObjectId(id);
   }
 
@@ -31,7 +34,8 @@ export class AvatarsService {
   }
 
   async findTypeAvatarById(id: string) {
-    const typeAvatar = await this.typeAvatarModel.findById(id).exec();
+    const objId = this.toObjectId(id, 'ID loại avatar');
+    const typeAvatar = await this.typeAvatarModel.findById(objId).exec();
     if (!typeAvatar) {
       throw new NotFoundException('Không tìm thấy loại avatar');
     }
@@ -39,7 +43,8 @@ export class AvatarsService {
   }
 
   async updateTypeAvatar(id: string, dto: UpdateTypeAvatarDto) {
-    const typeAvatar = await this.typeAvatarModel.findByIdAndUpdate(id, dto, { new: true }).exec();
+    const objId = this.toObjectId(id, 'ID loại avatar');
+    const typeAvatar = await this.typeAvatarModel.findByIdAndUpdate(objId, dto, { new: true }).exec();
     if (!typeAvatar) {
       throw new NotFoundException('Không tìm thấy loại avatar');
     }
@@ -47,27 +52,28 @@ export class AvatarsService {
   }
 
   async removeTypeAvatar(id: string) {
-    // Also remove all images in this type
-    await this.imgAvatarModel.deleteMany({ type_avatar_id: id } as any).exec();
-    const typeAvatar = await this.typeAvatarModel.findByIdAndDelete(id).exec();
+    const objId = this.toObjectId(id, 'ID loại avatar');
+    const typeAvatar = await this.typeAvatarModel.findByIdAndDelete(objId).exec();
     if (!typeAvatar) {
       throw new NotFoundException('Không tìm thấy loại avatar');
     }
+    await this.imgAvatarModel.deleteMany({ type_avatar_id: objId } as any).exec();
     return { message: 'Xóa loại avatar và các ảnh liên quan thành công' };
   }
 
   // ImgAvatar methods
   async createImgAvatar(dto: CreateImgAvatarDto) {
+    const typeObjId = this.toObjectId(dto.type_avatar_id, 'type_avatar_id');
     const imgAvatar = new this.imgAvatarModel({
       ...dto,
-      type_avatar_id: dto.type_avatar_id as any,
+      type_avatar_id: typeObjId as any,
     });
     return imgAvatar.save();
   }
 
   async findAllImgAvatars(typeAvatarId?: string, isPublic?: boolean) {
     const query: any = {};
-    if (typeAvatarId) query.type_avatar_id = typeAvatarId as any;
+    if (typeAvatarId) query.type_avatar_id = this.toObjectId(typeAvatarId, 'type_avatar_id') as any;
     if (isPublic !== undefined) query.is_public = isPublic;
     return this.imgAvatarModel
       .find(query as any)
@@ -77,7 +83,8 @@ export class AvatarsService {
   }
 
   async findImgAvatarById(id: string) {
-    const imgAvatar = await this.imgAvatarModel.findById(id).populate('type_avatar_id', 'name').exec();
+    const objId = this.toObjectId(id, 'ID avatar');
+    const imgAvatar = await this.imgAvatarModel.findById(objId).populate('type_avatar_id', 'name').exec();
     if (!imgAvatar) {
       throw new NotFoundException('Không tìm thấy avatar');
     }
@@ -85,11 +92,12 @@ export class AvatarsService {
   }
 
   async updateImgAvatar(id: string, dto: UpdateImgAvatarDto) {
+    const objId = this.toObjectId(id, 'ID avatar');
     const updateData: any = { ...dto };
     if (dto.type_avatar_id) {
-      updateData.type_avatar_id = dto.type_avatar_id as any;
+      updateData.type_avatar_id = this.toObjectId(dto.type_avatar_id, 'type_avatar_id') as any;
     }
-    const imgAvatar = await this.imgAvatarModel.findByIdAndUpdate(id, updateData, { new: true })
+    const imgAvatar = await this.imgAvatarModel.findByIdAndUpdate(objId, updateData, { new: true })
       .populate('type_avatar_id', 'name')
       .exec();
     if (!imgAvatar) {
@@ -99,7 +107,8 @@ export class AvatarsService {
   }
 
   async removeImgAvatar(id: string) {
-    const imgAvatar = await this.imgAvatarModel.findByIdAndDelete(id).exec();
+    const objId = this.toObjectId(id, 'ID avatar');
+    const imgAvatar = await this.imgAvatarModel.findByIdAndDelete(objId).exec();
     if (!imgAvatar) {
       throw new NotFoundException('Không tìm thấy avatar');
     }

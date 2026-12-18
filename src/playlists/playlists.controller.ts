@@ -3,6 +3,7 @@ import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiBody, ApiBearerAuth } fro
 import { PlaylistsService } from './playlists.service.js';
 import { CreatePlaylistDto } from './dto/create-playlist.dto.js';
 import { UpdatePlaylistDto } from './dto/update-playlist.dto.js';
+import { AddMovieToPlaylistDto } from './dto/add-movie-to-playlist.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 
 @ApiTags('playlists')
@@ -44,9 +45,9 @@ export class PlaylistsController {
   @Post(':id/movies')
   @ApiOperation({ summary: 'Thêm phim vào playlist' })
   @ApiParam({ name: 'id', required: true, description: 'ID của playlist' })
-  @ApiBody({ schema: { properties: { movie_id: { type: 'string' } } } })
-  addMovie(@Req() req: any, @Param('id') id: string, @Body('movie_id') movieId: string) {
-    return this.playlistsService.addMovie(id, req.user.userId, movieId);
+  @ApiBody({ type: AddMovieToPlaylistDto })
+  addMovie(@Req() req: any, @Param('id') id: string, @Body() dto: AddMovieToPlaylistDto) {
+    return this.playlistsService.addMovie(id, req.user.userId, dto.movie_id);
   }
 
   @Delete(':id/movies/:movieId')

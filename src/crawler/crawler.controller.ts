@@ -8,6 +8,7 @@ import { CrawlerService, SyncTaxonomyResult } from './crawler.service.js';
 import { CrawlerHistoryService } from '../crawler-history/crawler-history.service.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RoleGuard } from '../auth/role.guard.js';
+import { Permissions } from '../auth/permissions.decorator.js';
 
 @ApiTags('crawler')
 @Controller('crawler')
@@ -22,6 +23,7 @@ export class CrawlerController {
   @ApiQuery({ name: 'page', required: false, type: Number, description: 'Trang phim mới cần đồng bộ' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('crawler:trigger')
   async syncRecentMovies(@Query('page') page?: string) {
     const pageNum = Number(page) || 1;
     const start = Date.now();
@@ -36,7 +38,7 @@ export class CrawlerController {
       page: result.page,
       duration_ms: duration,
       message: result.message,
-      is_success: result.failed === 0,
+      is_success: result.is_success ?? result.failed === 0,
     });
 
     return result;
@@ -47,9 +49,10 @@ export class CrawlerController {
   @ApiParam({ name: 'slug', required: true, description: 'Slug của phim cần đồng bộ' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('crawler:trigger')
   async syncMovieDetail(@Param('slug') slug: string) {
     const start = Date.now();
-    const result = await this.crawlerService.syncMovieDetail(slug);
+    const result = await this.crawlerService.syncMovieDetail(slug, true);
     const duration = Date.now() - start;
 
     await this.crawlerHistoryService.create({
@@ -70,6 +73,7 @@ export class CrawlerController {
   @ApiOperation({ summary: 'Kích hoạt crawler đồng bộ thể loại và quốc gia (Admin)' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('crawler:trigger')
   async syncTaxonomies(): Promise<SyncTaxonomyResult> {
     const start = Date.now();
     const result = await this.crawlerService.syncTaxonomies();
@@ -81,7 +85,8 @@ export class CrawlerController {
       failed: result.categories.failed + result.countries.failed,
       duration_ms: duration,
       message: result.message,
-      is_success: result.categories.failed === 0 && result.countries.failed === 0,
+      is_success:
+        result.is_success ?? (result.categories.failed === 0 && result.countries.failed === 0),
     });
 
     return result;

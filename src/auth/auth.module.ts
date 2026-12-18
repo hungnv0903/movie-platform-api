@@ -29,12 +29,15 @@ import { User, UserSchema } from '../schemas/user.schema.js';
     JwtStrategy,
     {
       provide: 'REFRESH_TOKEN_SERVICE',
-      useFactory: (configService: ConfigService) => new JwtService({
-        secret: configService.getOrThrow<string>('JWT_SECRET'),
-        signOptions: {
-          expiresIn: configService.getOrThrow<string | number>('JWT_REFRESH_TOKEN_EXPIRES_IN', '7d') as any,
-        },
-      }),
+      useFactory: (configService: ConfigService) =>
+        new JwtService({
+          secret:
+            configService.get<string>('JWT_REFRESH_SECRET') ||
+            configService.getOrThrow<string>('JWT_SECRET'),
+          signOptions: {
+            expiresIn: configService.get<string | number>('JWT_REFRESH_TOKEN_EXPIRES_IN', '7d') as any,
+          },
+        }),
       inject: [ConfigService],
     },
   ],

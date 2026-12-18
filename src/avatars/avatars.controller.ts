@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Put, Delete, Param, Query, Body, Req, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Put, Delete, Param, Query, Body, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import { AvatarsService } from './avatars.service.js';
 import { CreateTypeAvatarDto } from './dto/create-type-avatar.dto.js';

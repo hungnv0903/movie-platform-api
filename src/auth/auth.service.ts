@@ -54,6 +54,10 @@ export class AuthService {
       throw new UnauthorizedException('Email hoặc mật khẩu không đúng');
     }
 
+    if (user.is_active === false) {
+      throw new UnauthorizedException('Tài khoản đã bị vô hiệu hóa');
+    }
+
     const isPasswordValid = await bcrypt.compare(dto.password, user.password);
     if (!isPasswordValid) {
       throw new UnauthorizedException('Email hoặc mật khẩu không đúng');
@@ -75,18 +79,37 @@ export class AuthService {
       throw new UnauthorizedException('Refresh token không tồn tại');
     }
     try {
-      const payload = this.refreshTokenService.verify(dto.refresh_token) as {
+      const decoded = this.refreshTokenService.verify(dto.refresh_token) as {
         sub: string;
-        email: string;
-        role: string;
+        email?: string;
+        role?: string;
+        iat?: number;
+        exp?: number;
       };
-      const { access_token, refresh_token } = this.generateTokens(payload);
+      const { sub } = decoded;
+      if (!sub) {
+        throw new UnauthorizedException('Refresh token không hợp lệ hoặc đã hết hạn');
+      }
+
+      const user = await this.userModel.findById(sub).select('email role is_active').exec();
+      if (!user || user.is_active === false) {
+        throw new UnauthorizedException('Tài khoản không tồn tại hoặc đã bị vô hiệu hóa');
+      }
+
+      const { access_token, refresh_token } = this.generateTokens({
+        sub: user._id.toString(),
+        email: user.email,
+        role: user.role,
+      });
       return {
         message: 'Làm mới token thành công',
         access_token,
         refresh_token,
       };
-    } catch {
+    } catch (err) {
+      if (err instanceof UnauthorizedException) {
+        throw err;
+      }
       throw new UnauthorizedException('Refresh token không hợp lệ hoặc đã hết hạn');
     }
   }

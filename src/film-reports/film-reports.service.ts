@@ -1,21 +1,40 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { FilmReport } from '../schemas/film-report.schema.js';
+import { Movie } from '../schemas/movie.schema.js';
 import { CreateFilmReportDto } from './dto/create-film-report.dto.js';
 
 @Injectable()
 export class FilmReportsService {
-  constructor(@InjectModel(FilmReport.name) private filmReportModel: Model<FilmReport>) {}
+  constructor(
+    @InjectModel(FilmReport.name) private filmReportModel: Model<FilmReport>,
+    @InjectModel(Movie.name) private movieModel: Model<Movie>,
+  ) {}
 
-  private toObjectId(id: string): Types.ObjectId {
-    return new Types.ObjectId(id);
+  private async resolveMovieObjectId(idOrSlug: string): Promise<Types.ObjectId | null> {
+    if (!idOrSlug) return null;
+    if (Types.ObjectId.isValid(idOrSlug)) {
+      return new Types.ObjectId(idOrSlug);
+    }
+    const movie = await this.movieModel.findOne({ slug: idOrSlug }).select('_id slug').lean().exec();
+    if (movie) return new Types.ObjectId((movie as any)._id);
+    return null;
   }
 
   async create(userId: string | undefined, dto: CreateFilmReportDto) {
+    let movieObjectId = await this.resolveMovieObjectId(dto.movie_id || dto.movie_slug || '');
+    if (!movieObjectId && dto.movie_slug) {
+      movieObjectId = await this.resolveMovieObjectId(dto.movie_slug);
+    }
+    if (!movieObjectId) {
+      throw new NotFoundException('Không tìm thấy phim');
+    }
+    const userObjectId = userId && Types.ObjectId.isValid(userId) ? new Types.ObjectId(userId) : undefined;
+
     const report = new this.filmReportModel({
-      user_id: userId as any,
-      movie_id: dto.movie_id as any,
+      user_id: userObjectId,
+      movie_id: movieObjectId,
       episode_slug: dto.episode_slug,
       issue_type: dto.issue_type,
       description: dto.description,
@@ -26,7 +45,9 @@ export class FilmReportsService {
   }
 
   async findAll(status?: string, page: number = 1, limit: number = 20) {
-    const skip = (page - 1) * limit;
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
+    const skip = (safePage - 1) * safeLimit;
     const query = status ? { status } : {};
 
     const [items, total] = await Promise.all([
@@ -35,7 +56,7 @@ export class FilmReportsService {
         .populate('user_id', 'username email')
         .populate('movie_id', 'name slug poster_url')
         .skip(skip)
-        .limit(limit)
+        .limit(safeLimit)
         .sort({ createdAt: -1 })
         .exec(),
       this.filmReportModel.countDocuments(query as any).exec(),
@@ -44,35 +65,42 @@ export class FilmReportsService {
     return {
       items,
       total,
-      page,
-      totalPages: Math.ceil(total / limit),
+      page: safePage,
+      totalPages: Math.ceil(total / safeLimit),
     };
   }
 
   async findByMovie(movieId: string) {
+    const movieObjectId = await this.resolveMovieObjectId(movieId);
+    if (!movieObjectId) return [];
+
     return this.filmReportModel
-      .find({ movie_id: movieId as any })
+      .find({ movie_id: movieObjectId as any })
       .populate('user_id', 'username')
       .sort({ createdAt: -1 })
       .exec();
   }
 
   async updateStatus(id: string, status: 'pending' | 'resolved' | 'ignored') {
-    const report = await this.filmReportModel.findByIdAndUpdate(id, { status }, { new: true }).exec();
+    if (!Types.ObjectId.isValid(id)) {
+      throw new BadRequestException('ID báo cáo không hợp lệ');
+    }
+    const report = await this.filmReportModel
+      .findByIdAndUpdate(id, { status }, { new: true, runValidators: true })
+      .exec();
     if (!report) {
       throw new NotFoundException('Không tìm thấy báo cáo');
     }
     return report;
   }
 
-  async remove(id: string, userId?: string) {
-    const query: any = { _id: id as any };
-    if (userId) {
-      query.user_id = userId as any;
+  async remove(id: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new BadRequestException('ID báo cáo không hợp lệ');
     }
-    const report = await this.filmReportModel.findOneAndDelete(query).exec();
+    const report = await this.filmReportModel.findByIdAndDelete(id).exec();
     if (!report) {
-      throw new NotFoundException('Không tìm thấy báo cáo hoặc bạn không có quyền xóa');
+      throw new NotFoundException('Không tìm thấy báo cáo');
     }
     return { message: 'Xóa báo cáo thành công' };
   }

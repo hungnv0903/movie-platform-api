@@ -5,6 +5,7 @@ import { CreateMovieDto } from './dto/create-movie.dto.js';
 import { UpdateMovieDto } from './dto/update-movie.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RoleGuard } from '../auth/role.guard.js';
+import { Permissions } from '../auth/permissions.decorator.js';
 
 @ApiTags('movies')
 @Controller('movies')
@@ -20,10 +21,11 @@ export class MoviesController {
   @ApiQuery({ name: 'type', required: false, type: String, description: 'Loại phim (phim-bo, phim-le, hoat-hinh, tv-shows)' })
   @ApiQuery({ name: 'status', required: false, type: String, description: 'Trạng thái (completed, ongoing, trailer, all)' })
   @ApiQuery({ name: 'year', required: false, type: Number, description: 'Năm phát hành' })
-  @ApiQuery({ name: 'sort', required: false, type: String, description: 'Sắp xếp (VD: -createdAt, -view, year, name)' })
+  @ApiQuery({ name: 'sort', required: false, type: String, description: 'Sắp xếp (VD: -year, -createdAt, -view, year, name). Mặc định: -year' })
   @ApiQuery({ name: 'keyword', required: false, type: String, description: 'Từ khóa tìm kiếm tên phim' })
   @ApiQuery({ name: 'actor', required: false, type: String, description: 'ID diễn viên hoặc tên diễn viên' })
-  @ApiQuery({ name: 'is_public', required: false, type: Boolean, description: 'Lọc trạng thái công khai' })
+  @ApiQuery({ name: 'chieurap', required: false, type: Boolean, description: 'Lọc phim chiếu rạp' })
+  @ApiQuery({ name: 'is_public', required: false, type: String, description: 'Lọc trạng thái công khai (true, false, all). Mặc định: true' })
   findAll(
     @Query('page') page: string = '1',
     @Query('limit') limit: string = '24',
@@ -35,8 +37,11 @@ export class MoviesController {
     @Query('sort') sort?: string,
     @Query('keyword') keyword?: string,
     @Query('actor') actor?: string,
+    @Query('chieurap') chieurap?: string,
     @Query('is_public') isPublic?: string,
   ) {
+    const parsedIsPublic: boolean | 'all' =
+      isPublic === 'all' ? 'all' : isPublic === 'false' ? false : true;
     return this.moviesService.findAll({
       page: Number(page),
       limit: Number(limit),
@@ -48,7 +53,8 @@ export class MoviesController {
       sort,
       keyword,
       actor,
-      is_public: isPublic !== undefined ? isPublic === 'true' : undefined,
+      chieurap: chieurap !== undefined ? chieurap === 'true' : undefined,
+      is_public: parsedIsPublic,
     });
   }
 
@@ -91,10 +97,18 @@ export class MoviesController {
     return this.moviesService.findBySlug(slug);
   }
 
+  @Post(':slug/view')
+  @ApiOperation({ summary: 'Tăng lượt xem của phim theo slug' })
+  @ApiParam({ name: 'slug', required: true, description: 'Slug của phim' })
+  incrementView(@Param('slug') slug: string) {
+    return this.moviesService.incrementView(slug);
+  }
+
   @Post()
   @ApiOperation({ summary: 'Tạo phim mới (Admin)' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('movie:create')
   @ApiBody({ type: CreateMovieDto })
   create(@Body() dto: CreateMovieDto) {
     return this.moviesService.create(dto);
@@ -104,6 +118,7 @@ export class MoviesController {
   @ApiOperation({ summary: 'Cập nhật phim theo ID (Admin)' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('movie:update')
   @ApiParam({ name: 'id', required: true, description: 'ID của phim' })
   @ApiBody({ type: UpdateMovieDto })
   update(@Param('id') id: string, @Body() dto: UpdateMovieDto) {
@@ -114,6 +129,7 @@ export class MoviesController {
   @ApiOperation({ summary: 'Xóa phim theo ID (Admin)' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('movie:delete')
   @ApiParam({ name: 'id', required: true, description: 'ID của phim' })
   remove(@Param('id') id: string) {
     return this.moviesService.remove(id);

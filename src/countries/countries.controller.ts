@@ -4,6 +4,7 @@ import { CountriesService } from './countries.service.js';
 import { CreateCountryDto, UpdateCountryDto } from './dto/country.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RoleGuard } from '../auth/role.guard.js';
+import { Permissions } from '../auth/permissions.decorator.js';
 
 @ApiTags('countries')
 @Controller('countries')
@@ -27,6 +28,7 @@ export class CountriesController {
   @ApiOperation({ summary: 'Tạo quốc gia mới (Admin)' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('country:create')
   @ApiBody({ type: CreateCountryDto })
   create(@Body() dto: CreateCountryDto) {
     return this.countriesService.create(dto);
@@ -36,6 +38,7 @@ export class CountriesController {
   @ApiOperation({ summary: 'Cập nhật quốc gia (Admin)' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('country:update')
   @ApiParam({ name: 'id', required: true, description: 'ID của quốc gia' })
   @ApiBody({ type: UpdateCountryDto })
   update(@Param('id') id: string, @Body() dto: UpdateCountryDto) {
@@ -46,6 +49,7 @@ export class CountriesController {
   @ApiOperation({ summary: 'Xóa quốc gia (Admin)' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('country:delete')
   @ApiParam({ name: 'id', required: true, description: 'ID của quốc gia' })
   remove(@Param('id') id: string) {
     return this.countriesService.remove(id);

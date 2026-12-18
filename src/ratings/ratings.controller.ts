@@ -2,12 +2,39 @@ import { Controller, Post, Get, Put, Delete, Param, Query, Body, Req, UseGuards 
 import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import { RatingsService } from './ratings.service.js';
 import { CreateRatingDto } from './dto/create-rating.dto.js';
+import { UpdateRatingDto } from './dto/update-rating.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RoleGuard } from '../auth/role.guard.js';
+import { Permissions } from '../auth/permissions.decorator.js';
 
 @ApiTags('ratings')
 @Controller('ratings')
 export class RatingsController {
   constructor(private readonly ratingsService: RatingsService) {}
+
+  @Get()
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('comment:read')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Lấy tất cả đánh giá cho Admin (phân trang)' })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  findAllAdmin(@Query('page') page?: string, @Query('limit') limit?: string) {
+    return this.ratingsService.findAll({
+      page: page ? parseInt(page, 10) : 1,
+      limit: limit ? parseInt(limit, 10) : 20,
+    });
+  }
+
+  @Delete('admin/:id')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('comment:delete')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Xóa đánh giá (Admin)' })
+  @ApiParam({ name: 'id', required: true, description: 'ID của đánh giá' })
+  removeByAdmin(@Param('id') id: string) {
+    return this.ratingsService.removeById(id);
+  }
 
   @Post()
   @UseGuards(JwtAuthGuard)
@@ -54,8 +81,8 @@ export class RatingsController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Cập nhật đánh giá phim' })
   @ApiParam({ name: 'movieId', required: true, description: 'ID của phim' })
-  @ApiBody({ schema: { properties: { score: { type: 'number', minimum: 1, maximum: 10 }, content: { type: 'string' } } } })
-  update(@Req() req: any, @Param('movieId') movieId: string, @Body() body: { score: number; content?: string }) {
+  @ApiBody({ type: UpdateRatingDto })
+  update(@Req() req: any, @Param('movieId') movieId: string, @Body() body: UpdateRatingDto) {
     return this.ratingsService.update(req.user.userId, movieId, body.score, body.content);
   }
 

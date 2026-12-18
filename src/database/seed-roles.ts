@@ -1,13 +1,29 @@
 import 'dotenv/config';
 import mongoose from 'mongoose';
-import * as bcrypt from 'bcrypt';
 import { getRequiredEnv } from '../config/env.js';
 
 const mongoUri = getRequiredEnv('MONGODB_URI');
 
 const roles = [
-  { name: 'user', permissions: ['movie:read', 'comment:create', 'rating:create'] },
-  { name: 'admin', permissions: ['movie:read', 'movie:create', 'movie:update', 'movie:delete', 'movie:manage', 'comment:manage', 'rating:manage', 'crawler:manage', 'user:manage'] },
+  {
+    name: 'user',
+    permissions: ['movie:read', 'category:read', 'country:read', 'actor:read', 'comment:read', 'comment:create'],
+  },
+  {
+    name: 'admin',
+    permissions: [
+      'movie:read', 'movie:create', 'movie:update', 'movie:delete', 'movie:manage',
+      'category:read', 'category:create', 'category:update', 'category:delete',
+      'country:read', 'country:create', 'country:update', 'country:delete',
+      'actor:read', 'actor:create', 'actor:update', 'actor:delete',
+      'crawler:trigger', 'crawler:history', 'crawler:manage',
+      'user:read', 'user:create', 'user:update', 'user:delete', 'user:manage',
+      'comment:read', 'comment:create', 'comment:delete', 'comment:manage',
+      'report:read', 'report:update', 'report:delete',
+      'cache:read', 'cache:delete', 'cache:flush',
+      'role:read', 'role:create', 'role:update', 'role:delete',
+    ],
+  },
 ];
 
 async function seedRolesAndPermissions() {

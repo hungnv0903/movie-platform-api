@@ -32,3 +32,4 @@ export class CrawlerHistory extends Document {
 }
 
 export const CrawlerHistorySchema = SchemaFactory.createForClass(CrawlerHistory);
+CrawlerHistorySchema.index({ createdAt: -1 });

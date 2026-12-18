@@ -5,6 +5,7 @@ import { CreateActorDto } from './dto/create-actor.dto.js';
 import { UpdateActorDto } from './dto/update-actor.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RoleGuard } from '../auth/role.guard.js';
+import { Permissions } from '../auth/permissions.decorator.js';
 
 @ApiTags('actors')
 @Controller('actors')
@@ -17,6 +18,7 @@ export class ActorsController {
   @ApiQuery({ name: 'force', required: false, type: Boolean, description: 'Bắt buộc quét lại toàn bộ kể cả đã có ảnh' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('actor:update')
   syncAvatars(
     @Query('limit') limit?: string,
     @Query('force') force?: string,
@@ -32,6 +34,7 @@ export class ActorsController {
   @ApiParam({ name: 'id', required: true, description: 'ID của diễn viên' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('actor:update')
   syncSingleAvatar(@Param('id') id: string) {
     return this.actorsService.syncActorAvatar(id);
   }
@@ -40,6 +43,7 @@ export class ActorsController {
   @ApiOperation({ summary: 'Tạo diễn viên mới (Admin)' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('actor:create')
   @ApiBody({ type: CreateActorDto })
   create(@Body() dto: CreateActorDto) {
     return this.actorsService.create(dto);
@@ -90,6 +94,7 @@ export class ActorsController {
   @ApiOperation({ summary: 'Cập nhật diễn viên (Admin)' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('actor:update')
   @ApiParam({ name: 'id', required: true, description: 'ID của diễn viên' })
   @ApiBody({ type: UpdateActorDto })
   update(@Param('id') id: string, @Body() dto: UpdateActorDto) {
@@ -100,6 +105,7 @@ export class ActorsController {
   @ApiOperation({ summary: 'Xóa diễn viên (Admin)' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('actor:delete')
   @ApiParam({ name: 'id', required: true, description: 'ID của diễn viên' })
   remove(@Param('id') id: string) {
     return this.actorsService.remove(id);

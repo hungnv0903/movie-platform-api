@@ -1,59 +1,73 @@
 import { Controller, Post, Get, Body, UseGuards, Request, Req, Res, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as Express from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthService } from './auth.service.js';
 import { RegisterDto, LoginDto } from './dto/auth.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
+import { parseDurationMs } from '../config/env.js';
+
+const DEFAULT_ACCESS_TTL_MS = 15 * 60 * 1000;
+const DEFAULT_REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly configService: ConfigService,
+  ) {}
+
+  private setAuthCookies(res: Express.Response, accessToken: string, refreshToken: string) {
+    const isProd = process.env.NODE_ENV === 'production';
+    const accessMaxAge = parseDurationMs(
+      this.configService.get<string>('JWT_ACCESS_TOKEN_EXPIRES_IN'),
+      DEFAULT_ACCESS_TTL_MS,
+    );
+    const refreshMaxAge = parseDurationMs(
+      this.configService.get<string>('JWT_REFRESH_TOKEN_EXPIRES_IN'),
+      DEFAULT_REFRESH_TTL_MS,
+    );
+
+    res.cookie('access_token', accessToken, {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: 'lax',
+      maxAge: accessMaxAge,
+    });
+    res.cookie('refresh_token', refreshToken, {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: 'lax',
+      maxAge: refreshMaxAge,
+    });
+  }
 
   @Post('register')
   @ApiOperation({ summary: 'Đăng ký tài khoản mới' })
   async register(@Body() dto: RegisterDto, @Res({ passthrough: true }) res: Express.Response) {
     const result = await this.authService.register(dto);
+    this.setAuthCookies(res, result.access_token, result.refresh_token);
 
-    // Lưu token vào httpOnly cookie (an toàn trước XSS, không đọc từ JS)
-    res.cookie('access_token', result.access_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 24 * 60 * 60 * 1000, // 24 giờ (1 ngày)
-    });
-    res.cookie('refresh_token', result.refresh_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 ngày
-    });
-
-    const { refresh_token, ...rest } = result;
-    return rest;
+    return {
+      message: result.message,
+      access_token: result.access_token,
+      user: result.user,
+    };
   }
 
   @Post('login')
   @ApiOperation({ summary: 'Đăng nhập và lấy JWT Token' })
   async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Express.Response) {
     const result = await this.authService.login(dto);
+    this.setAuthCookies(res, result.access_token, result.refresh_token);
 
-    res.cookie('access_token', result.access_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 24 * 60 * 60 * 1000, // 24 giờ (1 ngày)
-    });
-    res.cookie('refresh_token', result.refresh_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 ngày
-    });
-
-    const { refresh_token, ...rest } = result;
-    return rest;
+    return {
+      message: result.message,
+      access_token: result.access_token,
+      user: result.user,
+    };
   }
 
   @Post('refresh')
@@ -69,19 +83,7 @@ export class AuthController {
     }
 
     const result = await this.authService.refresh({ refresh_token: token });
-
-    res.cookie('access_token', result.access_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 24 * 60 * 60 * 1000, // 24 giờ (1 ngày)
-    });
-    res.cookie('refresh_token', result.refresh_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 ngày
-    });
+    this.setAuthCookies(res, result.access_token, result.refresh_token);
 
     return {
       message: result.message,
@@ -92,8 +94,9 @@ export class AuthController {
   @Post('logout')
   @ApiOperation({ summary: 'Đăng xuất - xóa cookie' })
   async logout(@Res({ passthrough: true }) res: Express.Response) {
-    res.clearCookie('access_token', { httpOnly: true, sameSite: 'lax' });
-    res.clearCookie('refresh_token', { httpOnly: true, sameSite: 'lax' });
+    const isProd = process.env.NODE_ENV === 'production';
+    res.clearCookie('access_token', { httpOnly: true, secure: isProd, sameSite: 'lax' });
+    res.clearCookie('refresh_token', { httpOnly: true, secure: isProd, sameSite: 'lax' });
     return { message: 'Đăng xuất thành công' };
   }
 

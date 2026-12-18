@@ -20,3 +20,4 @@ export class Playlist extends Document {
 }
 
 export const PlaylistSchema = SchemaFactory.createForClass(Playlist);
+PlaylistSchema.index({ user_id: 1 });

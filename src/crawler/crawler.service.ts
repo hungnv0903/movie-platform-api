@@ -5,14 +5,15 @@ import { InjectModel } from '@nestjs/mongoose';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { Model } from 'mongoose';
-import { Movie, MovieSchema } from '../schemas/movie.schema.js';
+import { Movie } from '../schemas/movie.schema.js';
 import { Actor } from '../schemas/actor.schema.js';
-import { CrawlerHistory } from '../schemas/crawler-history.schema.js';
 import { CrawlerHistoryService } from '../crawler-history/crawler-history.service.js';
 import { Category } from '../schemas/category.schema.js';
 import { Country } from '../schemas/country.schema.js';
 import { TmdbService } from '../tmdb/tmdb.service.js';
 import { slugify } from '../utils/slugify.js';
+import { escapeRegex } from '../utils/regex.js';
+import { safeCacheDel, safeCacheSet, bumpCacheVersion } from '../utils/cache.js';
 import axios from 'axios';
 
 interface PhimApiListItem {
@@ -37,6 +38,7 @@ export interface SyncRecentMoviesResult {
   total: number;
   synced: number;
   failed: number;
+  is_success?: boolean;
   results: SyncMovieResult[];
 }
 
@@ -44,11 +46,13 @@ export interface SyncTaxonomyResult {
   message: string;
   categories: { synced: number; failed: number };
   countries: { synced: number; failed: number };
+  is_success?: boolean;
 }
 
 const CONCURRENCY_LIMIT = 5;
 const RETRY_COUNT = 3;
 const RETRY_DELAY_MS = 1000;
+const REQUEST_TIMEOUT_MS = 15000;
 const MOVIE_DETAIL_TTL_SECONDS = 600; // 10 minutes
 const RECENT_MOVIES_CACHE_TTL_SECONDS = 600; // 10 minutes
 
@@ -60,6 +64,8 @@ function delay(ms: number): Promise<void> {
 export class CrawlerService {
   private readonly logger = new Logger(CrawlerService.name);
   private startupSyncTriggered = false;
+  private isSyncingRecent = false;
+  private isSyncingTaxonomies = false;
 
   constructor(
     @InjectModel(Movie.name) private movieModel: Model<Movie>,
@@ -90,12 +96,21 @@ export class CrawlerService {
         page: result.page,
         duration_ms: duration,
         message: result.message,
-        is_success: result.failed === 0,
+        is_success: result.is_success ?? result.failed === 0,
       });
     } catch (error) {
       const duration = Date.now() - start;
       const msg = error instanceof Error ? error.message : 'Unknown error';
       this.logger.error(`Crawler Cronjob failed after ${duration}ms: ${msg}`);
+      await this.crawlerHistoryService.create({
+        task_type: 'recent_movies',
+        synced: 0,
+        failed: 1,
+        total: 0,
+        duration_ms: duration,
+        message: msg,
+        is_success: false,
+      });
     }
   }
 
@@ -115,29 +130,57 @@ export class CrawlerService {
         failed: result.categories.failed + result.countries.failed,
         duration_ms: duration,
         message: result.message,
-        is_success: result.categories.failed === 0 && result.countries.failed === 0,
+        is_success:
+          result.is_success ?? (result.categories.failed === 0 && result.countries.failed === 0),
       });
     } catch (error) {
       const duration = Date.now() - start;
       const msg = error instanceof Error ? error.message : 'Unknown error';
       this.logger.error(`Taxonomy Cronjob failed after ${duration}ms: ${msg}`);
+      await this.crawlerHistoryService.create({
+        task_type: 'taxonomies',
+        synced: 0,
+        failed: 1,
+        duration_ms: duration,
+        message: msg,
+        is_success: false,
+      });
     }
   }
 
   async syncRecentMovies(page: number = 1, force = false): Promise<SyncRecentMoviesResult> {
+    if (this.isSyncingRecent) {
+      return {
+        message: 'Tiến trình đồng bộ phim mới đang chạy, vui lòng thử lại sau',
+        page,
+        total: 0,
+        synced: 0,
+        failed: 0,
+        is_success: true,
+        results: [],
+      };
+    }
+
     const cacheKey = `crawler:recent:movies:${page}`;
     if (!force) {
-      const cached = await this.cacheManager.get<SyncRecentMoviesResult>(cacheKey);
-      if (cached) {
-        this.logger.debug(`Cache HIT for ${cacheKey}`);
-        return cached;
+      try {
+        const cached = await this.cacheManager.get<SyncRecentMoviesResult>(cacheKey);
+        if (cached) {
+          this.logger.debug(`Cache HIT for ${cacheKey}`);
+          return cached;
+        }
+      } catch {
+        // Ignore Redis read error
       }
     }
 
+    this.isSyncingRecent = true;
     const startTime = Date.now();
     try {
-      const response = await this.retryRequest(
-        () => axios.get(this.getPhimApiUrl(`/danh-sach/phim-moi-cap-nhat?page=${page}`)),
+      const response = await this.retryRequest(() =>
+        axios.get(this.getPhimApiUrl(`/danh-sach/phim-moi-cap-nhat?page=${page}`), {
+          timeout: REQUEST_TIMEOUT_MS,
+        }),
       );
       const items = response.data?.items as PhimApiListItem[] | undefined;
       const results: SyncMovieResult[] = [];
@@ -145,22 +188,31 @@ export class CrawlerService {
       if (items && Array.isArray(items)) {
         const batchedResults = await this.concurrentBatch(
           items.filter((item) => item.slug),
-          (item) => this.syncMovieDetail(item.slug!),
+          (item) => this.syncMovieDetail(item.slug!, force),
           CONCURRENCY_LIMIT,
         );
         results.push(...batchedResults);
       }
 
+      const failedCount = results.filter((r) => !r.synced).length;
+      const syncedCount = results.filter((r) => r.synced).length;
       const syncResult: SyncRecentMoviesResult = {
         message: 'Đồng bộ phim mới hoàn tất',
         page,
         total: results.length,
-        synced: results.filter((r) => r.synced).length,
-        failed: results.filter((r) => !r.synced).length,
+        synced: syncedCount,
+        failed: failedCount,
+        is_success: failedCount === 0,
         results,
       };
 
-      await this.cacheManager.set(cacheKey, syncResult, RECENT_MOVIES_CACHE_TTL_SECONDS);
+      await safeCacheSet(this.cacheManager, cacheKey, syncResult, RECENT_MOVIES_CACHE_TTL_SECONDS);
+      if (syncedCount > 0) {
+        await bumpCacheVersion(this.cacheManager, 'movies');
+        await safeCacheDel(this.cacheManager, 'categories:all');
+        await safeCacheDel(this.cacheManager, 'countries:all');
+        await bumpCacheVersion(this.cacheManager, 'actors');
+      }
       this.logger.debug(`Cache SET for ${cacheKey} (ttl: ${RECENT_MOVIES_CACHE_TTL_SECONDS}s)`);
 
       this.logger.log(`syncRecentMovies completed in ${Date.now() - startTime}ms — total: ${results.length}`);
@@ -169,27 +221,38 @@ export class CrawlerService {
       const msg = error instanceof Error ? error.message : 'Unknown error';
       this.logger.error(`Error fetching new movies: ${msg}`);
       return {
-        message: 'Không thể lấy danh sách phim mới',
+        message: `Không thể lấy danh sách phim mới: ${msg}`,
         page,
         total: 0,
         synced: 0,
-        failed: 0,
+        failed: 1,
+        is_success: false,
         results: [],
       };
+    } finally {
+      this.isSyncingRecent = false;
     }
   }
 
-  async syncMovieDetail(slug: string): Promise<SyncMovieResult> {
+  async syncMovieDetail(slug: string, force = false): Promise<SyncMovieResult> {
     const cacheKey = `crawler:movie:${slug}`;
-    const cached = await this.cacheManager.get<SyncMovieResult>(cacheKey);
-    if (cached) {
-      this.logger.debug(`Movie detail cache HIT for ${slug}`);
-      return cached;
+    if (!force) {
+      try {
+        const cached = await this.cacheManager.get<SyncMovieResult>(cacheKey);
+        if (cached) {
+          this.logger.debug(`Movie detail cache HIT for ${slug}`);
+          return cached;
+        }
+      } catch {
+        // Ignore Redis read error
+      }
     }
 
     try {
-      const response = await this.retryRequest(
-        () => axios.get(this.getPhimApiUrl(`/phim/${slug}`)),
+      const response = await this.retryRequest(() =>
+        axios.get(this.getPhimApiUrl(`/phim/${slug}`), {
+          timeout: REQUEST_TIMEOUT_MS,
+        }),
       );
       const data = response.data;
 
@@ -267,7 +330,9 @@ export class CrawlerService {
         );
 
         const result: SyncMovieResult = { slug, synced: true };
-        await this.cacheManager.set(cacheKey, result, MOVIE_DETAIL_TTL_SECONDS);
+        await safeCacheSet(this.cacheManager, cacheKey, result, MOVIE_DETAIL_TTL_SECONDS);
+        await safeCacheDel(this.cacheManager, `movies:slug:${movieData.slug}`);
+        await bumpCacheVersion(this.cacheManager, 'movies');
         this.logger.debug(`Movie detail cache SET for ${slug} (ttl: ${MOVIE_DETAIL_TTL_SECONDS}s)`);
         return result;
       }
@@ -281,11 +346,21 @@ export class CrawlerService {
   }
 
   async syncTaxonomies(): Promise<SyncTaxonomyResult> {
+    if (this.isSyncingTaxonomies) {
+      return {
+        message: 'Tiến trình đồng bộ thể loại/quốc gia đang chạy, vui lòng thử lại sau',
+        categories: { synced: 0, failed: 0 },
+        countries: { synced: 0, failed: 0 },
+        is_success: true,
+      };
+    }
+
+    this.isSyncingTaxonomies = true;
     let catSynced = 0, catFailed = 0, countSynced = 0, countFailed = 0;
 
     try {
-      const catResponse = await this.retryRequest(
-        () => axios.get(this.getPhimApiUrl('/the-loai')),
+      const catResponse = await this.retryRequest(() =>
+        axios.get(this.getPhimApiUrl('/the-loai'), { timeout: REQUEST_TIMEOUT_MS }),
       );
       const categories = catResponse.data?.items as PhimApiTaxonomyItem[] | undefined;
 
@@ -310,8 +385,8 @@ export class CrawlerService {
         catFailed = catResults.length - catSynced;
       }
 
-      const countResponse = await this.retryRequest(
-        () => axios.get(this.getPhimApiUrl('/quoc-gia')),
+      const countResponse = await this.retryRequest(() =>
+        axios.get(this.getPhimApiUrl('/quoc-gia'), { timeout: REQUEST_TIMEOUT_MS }),
       );
       const countries = countResponse.data?.items as PhimApiTaxonomyItem[] | undefined;
 
@@ -336,18 +411,26 @@ export class CrawlerService {
         countFailed = countResults.length - countSynced;
       }
 
+      await safeCacheDel(this.cacheManager, 'categories:all');
+      await safeCacheDel(this.cacheManager, 'countries:all');
+
       return {
         message: 'Đồng bộ thể loại và quốc gia hoàn tất',
         categories: { synced: catSynced, failed: catFailed },
         countries: { synced: countSynced, failed: countFailed },
+        is_success: catFailed === 0 && countFailed === 0,
       };
     } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Unknown error';
       this.logger.error('Error syncing taxonomies', error);
       return {
-        message: 'Không thể đồng bộ thể loại/quốc gia',
+        message: `Không thể đồng bộ thể loại/quốc gia: ${msg}`,
         categories: { synced: catSynced, failed: catFailed },
         countries: { synced: countSynced, failed: countFailed },
+        is_success: false,
       };
+    } finally {
+      this.isSyncingTaxonomies = false;
     }
   }
 
@@ -407,7 +490,7 @@ export class CrawlerService {
     processor: (item: T) => Promise<R>,
     concurrency: number,
   ): Promise<R[]> {
-    const results: R[] = new Array(items.length);
+    const results: R[] = Array.from({ length: items.length });
     let index = 0;
 
     async function worker(): Promise<void> {
@@ -436,7 +519,7 @@ export class CrawlerService {
 
     const actorSlug = slugify(cleanName);
     let actor = await this.actorModel.findOne({
-      $or: [{ slug: actorSlug }, { name: new RegExp(`^${cleanName}$`, 'i') }],
+      $or: [{ slug: actorSlug }, { name: new RegExp(`^${escapeRegex(cleanName)}$`, 'i') }],
     });
 
     if (actor) {
@@ -444,13 +527,14 @@ export class CrawlerService {
       if (!actor.avatar || actor.avatar.includes('ui-avatars.com')) {
         try {
           const tmdb = await this.tmdbService.searchPerson(cleanName);
+          actor.tmdb_checked_at = new Date();
           if (tmdb?.avatarUrl) {
             actor.avatar = tmdb.avatarUrl;
             if ((!actor.bio || actor.bio.length < 20) && tmdb.bio) actor.bio = tmdb.bio;
             if (!actor.nationality && tmdb.nationality) actor.nationality = tmdb.nationality;
             if (!actor.birth_date && tmdb.birthday) actor.birth_date = tmdb.birthday;
-            await actor.save();
           }
+          await actor.save();
         } catch {
           // Bỏ qua lỗi TMDB nếu gặp sự cố mạng
         }
@@ -463,9 +547,11 @@ export class CrawlerService {
     let bio = '';
     let nationality = '';
     let birthDate: Date | undefined;
+    let tmdbCheckedAt: Date | undefined;
 
     try {
       const tmdb = await this.tmdbService.searchPerson(cleanName);
+      tmdbCheckedAt = new Date();
       if (tmdb?.avatarUrl) {
         avatarUrl = tmdb.avatarUrl;
       }
@@ -483,6 +569,7 @@ export class CrawlerService {
       bio,
       nationality,
       birth_date: birthDate,
+      tmdb_checked_at: tmdbCheckedAt,
       is_public: true,
     });
 

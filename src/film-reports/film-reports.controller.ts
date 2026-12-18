@@ -2,8 +2,11 @@ import { Controller, Post, Get, Put, Delete, Param, Query, Body, Req, UseGuards 
 import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import { FilmReportsService } from './film-reports.service.js';
 import { CreateFilmReportDto } from './dto/create-film-report.dto.js';
+import { UpdateFilmReportStatusDto } from './dto/update-film-report-status.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard.js';
 import { RoleGuard } from '../auth/role.guard.js';
+import { Permissions } from '../auth/permissions.decorator.js';
 
 @ApiTags('film-reports')
 @Controller('film-reports')
@@ -11,7 +14,8 @@ export class FilmReportsController {
   constructor(private readonly filmReportsService: FilmReportsService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Gửi báo cáo lỗi phim (không cần đăng nhập)' })
+  @UseGuards(OptionalJwtAuthGuard)
+  @ApiOperation({ summary: 'Gửi báo cáo lỗi phim (không bắt buộc đăng nhập)' })
   @ApiBody({ type: CreateFilmReportDto })
   create(@Req() req: any, @Body() dto: CreateFilmReportDto) {
     const userId = req.user?.userId || req.user?.sub;
@@ -25,6 +29,7 @@ export class FilmReportsController {
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('report:read')
   findAll(@Query('status') status?: string, @Query('page') page: string = '1', @Query('limit') limit: string = '20') {
     return this.filmReportsService.findAll(status, Number(page), Number(limit));
   }
@@ -34,6 +39,7 @@ export class FilmReportsController {
   @ApiParam({ name: 'movieId', required: true, description: 'ID của phim' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('report:read')
   findByMovie(@Param('movieId') movieId: string) {
     return this.filmReportsService.findByMovie(movieId);
   }
@@ -41,11 +47,12 @@ export class FilmReportsController {
   @Put(':id/status')
   @ApiOperation({ summary: 'Cập nhật trạng thái báo cáo (Admin)' })
   @ApiParam({ name: 'id', required: true, description: 'ID của báo cáo' })
-  @ApiBody({ schema: { properties: { status: { type: 'string', enum: ['pending', 'resolved', 'ignored'] } } } })
+  @ApiBody({ type: UpdateFilmReportStatusDto })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
-  updateStatus(@Param('id') id: string, @Body('status') status: 'pending' | 'resolved' | 'ignored') {
-    return this.filmReportsService.updateStatus(id, status);
+  @Permissions('report:update')
+  updateStatus(@Param('id') id: string, @Body() dto: UpdateFilmReportStatusDto) {
+    return this.filmReportsService.updateStatus(id, dto.status);
   }
 
   @Delete(':id')
@@ -53,8 +60,8 @@ export class FilmReportsController {
   @ApiParam({ name: 'id', required: true, description: 'ID của báo cáo' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
-  remove(@Req() req: any, @Param('id') id: string) {
-    const userId = req.user?.userId || req.user?.sub;
-    return this.filmReportsService.remove(id, userId);
+  @Permissions('report:delete')
+  remove(@Param('id') id: string) {
+    return this.filmReportsService.remove(id);
   }
 }

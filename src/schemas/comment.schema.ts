@@ -32,3 +32,7 @@ export class Comment extends Document {
 }
 
 export const CommentSchema = SchemaFactory.createForClass(Comment);
+CommentSchema.index({ movie_id: 1 });
+CommentSchema.index({ user_id: 1 });
+CommentSchema.index({ parent_comment_id: 1 });
+CommentSchema.index({ is_approved: 1 });

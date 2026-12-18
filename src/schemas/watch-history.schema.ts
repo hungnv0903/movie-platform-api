@@ -30,3 +30,4 @@ export class WatchHistory extends Document {
 
 export const WatchHistorySchema = SchemaFactory.createForClass(WatchHistory);
 WatchHistorySchema.index({ user_id: 1, movie_id: 1, episode_slug: 1 }, { unique: true });
+WatchHistorySchema.index({ user_id: 1, watched_at: -1 });
