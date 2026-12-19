@@ -105,11 +105,17 @@ export class UsersService {
     if (!Types.ObjectId.isValid(userId)) {
       throw new NotFoundException('ID không hợp lệ');
     }
-    const user = await this.userModel.findById(userId).select('-password').exec();
+    const user = await this.userModel.findById(userId).exec();
     if (!user) {
       throw new NotFoundException('Không tìm thấy người dùng');
     }
-    return user;
+    const obj =
+      typeof user.toObject === 'function'
+        ? user.toObject()
+        : (user as unknown as Record<string, unknown>);
+    const hasPassword = Boolean(obj.password);
+    delete obj.password;
+    return { ...obj, has_password: hasPassword };
   }
 
   async updateProfile(userId: string, dto: UpdateUserDto) {
@@ -155,6 +161,12 @@ export class UsersService {
     const user = await this.userModel.findById(userId).exec();
     if (!user) {
       throw new NotFoundException('Không tìm thấy người dùng');
+    }
+
+    if (!user.password) {
+      throw new BadRequestException(
+        'Tài khoản này đăng nhập bằng mạng xã hội và chưa thiết lập mật khẩu cục bộ',
+      );
     }
 
     const isMatch = await bcrypt.compare(dto.currentPassword, user.password);

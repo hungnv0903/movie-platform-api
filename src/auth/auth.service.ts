@@ -21,6 +21,11 @@ export class AuthService {
     return { access_token, refresh_token };
   }
 
+  issueTokensForUser(user: { _id: { toString: () => string }; email: string; role: string }) {
+    const payload = { sub: user._id.toString(), email: user.email, role: user.role };
+    return this.generateTokens(payload);
+  }
+
   async register(dto: RegisterDto) {
     // Kiểm tra email hoặc username đã tồn tại chưa
     const exists = await this.userModel.findOne({
@@ -56,6 +61,14 @@ export class AuthService {
 
     if (user.is_active === false) {
       throw new UnauthorizedException('Tài khoản đã bị vô hiệu hóa');
+    }
+
+    if (!user.password) {
+      const providers = (user.auth_providers || []).map((p) => p.provider);
+      const label = providers.length > 0 ? providers.join(', ') : 'mạng xã hội';
+      throw new UnauthorizedException(
+        `Tài khoản này đăng nhập bằng ${label}. Vui lòng sử dụng nút đăng nhập tương ứng.`,
+      );
     }
 
     const isPasswordValid = await bcrypt.compare(dto.password, user.password);
@@ -115,6 +128,11 @@ export class AuthService {
   }
 
   async getProfile(userId: string) {
-    return this.userModel.findById(userId).select('-password').exec();
+    const user = await this.userModel.findById(userId).exec();
+    if (!user) return null;
+    const obj = typeof user.toObject === 'function' ? user.toObject() : (user as unknown as Record<string, unknown>);
+    const hasPassword = Boolean(obj.password);
+    delete obj.password;
+    return { ...obj, has_password: hasPassword };
   }
 }

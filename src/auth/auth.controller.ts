@@ -6,10 +6,7 @@ import { AuthService } from './auth.service.js';
 import { RegisterDto, LoginDto } from './dto/auth.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
-import { parseDurationMs } from '../config/env.js';
-
-const DEFAULT_ACCESS_TTL_MS = 15 * 60 * 1000;
-const DEFAULT_REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+import { setAuthCookies, clearAuthCookies } from './auth-cookies.js';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -19,36 +16,11 @@ export class AuthController {
     private readonly configService: ConfigService,
   ) {}
 
-  private setAuthCookies(res: Express.Response, accessToken: string, refreshToken: string) {
-    const isProd = process.env.NODE_ENV === 'production';
-    const accessMaxAge = parseDurationMs(
-      this.configService.get<string>('JWT_ACCESS_TOKEN_EXPIRES_IN'),
-      DEFAULT_ACCESS_TTL_MS,
-    );
-    const refreshMaxAge = parseDurationMs(
-      this.configService.get<string>('JWT_REFRESH_TOKEN_EXPIRES_IN'),
-      DEFAULT_REFRESH_TTL_MS,
-    );
-
-    res.cookie('access_token', accessToken, {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: 'lax',
-      maxAge: accessMaxAge,
-    });
-    res.cookie('refresh_token', refreshToken, {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: 'lax',
-      maxAge: refreshMaxAge,
-    });
-  }
-
   @Post('register')
   @ApiOperation({ summary: 'Đăng ký tài khoản mới' })
   async register(@Body() dto: RegisterDto, @Res({ passthrough: true }) res: Express.Response) {
     const result = await this.authService.register(dto);
-    this.setAuthCookies(res, result.access_token, result.refresh_token);
+    setAuthCookies(res, this.configService, result.access_token, result.refresh_token);
 
     return {
       message: result.message,
@@ -61,7 +33,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Đăng nhập và lấy JWT Token' })
   async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Express.Response) {
     const result = await this.authService.login(dto);
-    this.setAuthCookies(res, result.access_token, result.refresh_token);
+    setAuthCookies(res, this.configService, result.access_token, result.refresh_token);
 
     return {
       message: result.message,
@@ -83,7 +55,7 @@ export class AuthController {
     }
 
     const result = await this.authService.refresh({ refresh_token: token });
-    this.setAuthCookies(res, result.access_token, result.refresh_token);
+    setAuthCookies(res, this.configService, result.access_token, result.refresh_token);
 
     return {
       message: result.message,
@@ -94,9 +66,7 @@ export class AuthController {
   @Post('logout')
   @ApiOperation({ summary: 'Đăng xuất - xóa cookie' })
   async logout(@Res({ passthrough: true }) res: Express.Response) {
-    const isProd = process.env.NODE_ENV === 'production';
-    res.clearCookie('access_token', { httpOnly: true, secure: isProd, sameSite: 'lax' });
-    res.clearCookie('refresh_token', { httpOnly: true, secure: isProd, sameSite: 'lax' });
+    clearAuthCookies(res);
     return { message: 'Đăng xuất thành công' };
   }
 

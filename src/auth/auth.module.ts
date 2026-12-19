@@ -5,6 +5,8 @@ import { PassportModule } from '@nestjs/passport';
 import { ConfigService } from '@nestjs/config';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
+import { OAuthController } from './oauth/oauth.controller.js';
+import { OAuthService } from './oauth/oauth.service.js';
 import { JwtStrategy } from './jwt.strategy.js';
 import { User, UserSchema } from '../schemas/user.schema.js';
 
@@ -23,9 +25,10 @@ import { User, UserSchema } from '../schemas/user.schema.js';
       }),
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, OAuthController],
   providers: [
     AuthService,
+    OAuthService,
     JwtStrategy,
     {
       provide: 'REFRESH_TOKEN_SERVICE',
@@ -41,6 +44,6 @@ import { User, UserSchema } from '../schemas/user.schema.js';
       inject: [ConfigService],
     },
   ],
-  exports: [JwtModule, PassportModule, AuthService, 'REFRESH_TOKEN_SERVICE'],
+  exports: [JwtModule, PassportModule, AuthService, OAuthService, 'REFRESH_TOKEN_SERVICE'],
 })
 export class AuthModule {}
