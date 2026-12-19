@@ -26,6 +26,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { CacheModule as CacheAdminController } from './cache/cache.module.js';
 import { TmdbModule } from './tmdb/tmdb.module.js';
 import { SlidersModule } from './sliders/sliders.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 
 @Module({
   imports: [
@@ -79,6 +80,7 @@ import { SlidersModule } from './sliders/sliders.module.js';
     CacheAdminController,
     TmdbModule,
     SlidersModule,
+    NotificationsModule,
   ],
   controllers: [AppController],
   providers: [

@@ -5,6 +5,7 @@ import { CommentsService } from './comments.service.js';
 import { Comment, CommentSchema } from '../schemas/comment.schema.js';
 import { Movie, MovieSchema } from '../schemas/movie.schema.js';
 import { AuthModule } from '../auth/auth.module.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 
 @Module({
   imports: [
@@ -13,6 +14,7 @@ import { AuthModule } from '../auth/auth.module.js';
       { name: Movie.name, schema: MovieSchema },
     ]),
     AuthModule,
+    NotificationsModule,
   ],
   controllers: [CommentsController],
   providers: [CommentsService],

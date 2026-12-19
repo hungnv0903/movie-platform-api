@@ -1,7 +1,9 @@
 import {
   Controller, Get, Post, Put, Delete, Body, Param,
-  UseGuards, Query, Request,
+  UseGuards, Query, Request, Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import { clearAuthCookies } from '../auth/auth-cookies.js';
 import {
   ApiTags, ApiOperation, ApiBearerAuth, ApiParam, ApiQuery,
 } from '@nestjs/swagger';
@@ -42,6 +44,19 @@ export class UsersController {
   @UseGuards(JwtAuthGuard)
   changePassword(@Request() req: { user: { userId: string } }, @Body() dto: ChangePasswordDto) {
     return this.usersService.changePassword(req.user.userId, dto);
+  }
+
+  @Delete('me')
+  @ApiOperation({ summary: 'Tự xóa tài khoản hiện tại và toàn bộ dữ liệu cá nhân' })
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  async deleteMyAccount(
+    @Request() req: { user: { userId: string } },
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.usersService.deleteMyAccount(req.user.userId);
+    clearAuthCookies(res);
+    return result;
   }
 
   @Get('me/favorites')

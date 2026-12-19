@@ -117,4 +117,44 @@ describe('SlidersService', () => {
     expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
     expect(res.movie_ids).toEqual([idA, idB]);
   });
+
+  it('syncs HD backdrop URLs from TMDB and skips already-populated movies unless forced', async () => {
+    const idA = new Types.ObjectId();
+    const idB = new Types.ObjectId();
+    const findByIdAndUpdate = vi.fn().mockReturnValue({ exec: vi.fn().mockResolvedValue({}) });
+    const sliderModel = {
+      findOne: vi
+        .fn()
+        .mockReturnValue(makeQuery({ mode: 'manual', limit: 6, movie_ids: [idA, idB] })),
+    };
+    const movieModel = {
+      find: vi.fn().mockReturnValue(
+        makeQuery([
+          { _id: idA, name: 'Movie A', slug: 'movie-a', origin_name: 'A', year: 2026, type: 'single', backdrop_url: 'https://image.tmdb.org/t/p/w1280/existing.jpg' },
+          { _id: idB, name: 'Movie B', slug: 'movie-b', origin_name: 'B', year: 2026, type: 'series' },
+        ]),
+      ),
+      findByIdAndUpdate,
+    };
+    const tmdbService = {
+      searchMovieBackdrop: vi.fn().mockResolvedValue({
+        backdropUrl: 'https://image.tmdb.org/t/p/w1280/new.jpg',
+        mediaType: 'tv',
+      }),
+    };
+
+    const service = new SlidersService(
+      sliderModel as never,
+      movieModel as never,
+      tmdbService as never,
+    );
+    const res = await service.syncHomeSliderBackdrops(false);
+
+    expect(res.totalChecked).toBe(2);
+    expect(res.skipped).toBe(1);
+    expect(res.updated).toBe(1);
+    expect(res.notFound).toBe(0);
+    expect(tmdbService.searchMovieBackdrop).toHaveBeenCalledTimes(1);
+    expect(findByIdAndUpdate).toHaveBeenCalledTimes(1);
+  });
 });

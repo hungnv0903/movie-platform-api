@@ -1,15 +1,17 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { FilmReport } from '../schemas/film-report.schema.js';
 import { Movie } from '../schemas/movie.schema.js';
 import { CreateFilmReportDto } from './dto/create-film-report.dto.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 @Injectable()
 export class FilmReportsService {
   constructor(
     @InjectModel(FilmReport.name) private filmReportModel: Model<FilmReport>,
     @InjectModel(Movie.name) private movieModel: Model<Movie>,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   private async resolveMovieObjectId(idOrSlug: string): Promise<Types.ObjectId | null> {
@@ -90,6 +92,20 @@ export class FilmReportsService {
       .exec();
     if (!report) {
       throw new NotFoundException('Không tìm thấy báo cáo');
+    }
+    if (
+      this.notificationsService &&
+      report.user_id &&
+      (status === 'resolved' || status === 'ignored')
+    ) {
+      const label = status === 'resolved' ? 'đã được xử lý' : 'đã được xem xét và đóng';
+      await this.notificationsService.createSafe({
+        userId: String(report.user_id),
+        type: 'report_update',
+        title: `Báo lỗi tập phim ${label}`,
+        message: `Cảm ơn bạn đã báo lỗi (${report.episode_slug || 'tập phim'}). Trạng thái hiện tại: ${status === 'resolved' ? 'Đã khắc phục' : 'Đã đóng'}.`,
+        link: report.movie_slug ? `/phim/${report.movie_slug}` : undefined,
+      });
     }
     return report;
   }

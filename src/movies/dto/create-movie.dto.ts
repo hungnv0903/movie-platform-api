@@ -94,6 +94,11 @@ export class CreateMovieDto {
   @IsString()
   poster_url?: string;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  backdrop_url?: string;
+
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
   @IsArray()

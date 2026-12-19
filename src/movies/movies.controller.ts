@@ -125,6 +125,17 @@ export class MoviesController {
     return this.moviesService.update(id, dto);
   }
 
+  @Post(':id/sync-backdrop')
+  @ApiOperation({ summary: 'Đồng bộ ảnh nền HD (w1280) từ TMDB cho 1 bộ phim (Admin)' })
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('movie:update')
+  @ApiParam({ name: 'id', required: true, description: 'ID của phim' })
+  @ApiQuery({ name: 'force', required: false, type: Boolean, description: 'Bắt buộc ghi đè backdrop_url hiện có' })
+  syncBackdrop(@Param('id') id: string, @Query('force') force?: string) {
+    return this.moviesService.syncBackdrop(id, force === 'true');
+  }
+
   @Delete(':id')
   @ApiOperation({ summary: 'Xóa phim theo ID (Admin)' })
   @ApiBearerAuth()

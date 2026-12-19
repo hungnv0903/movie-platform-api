@@ -1,16 +1,18 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Comment } from '../schemas/comment.schema.js';
 import { Movie } from '../schemas/movie.schema.js';
 import { CreateCommentDto } from './dto/create-comment.dto.js';
 import { escapeRegex } from '../utils/regex.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 @Injectable()
 export class CommentsService {
   constructor(
     @InjectModel(Comment.name) private commentModel: Model<Comment>,
     @InjectModel(Movie.name) private movieModel: Model<Movie>,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   // Lấy tất cả bình luận cho Admin (phân trang, lọc theo phim, trạng thái, tìm kiếm)
@@ -89,11 +91,37 @@ export class CommentsService {
     });
     await newComment.save();
 
-    return this.commentModel
+    const populated = await this.commentModel
       .findById(newComment._id)
       .populate('user_id', 'username avatar name')
       .populate('movie_id', 'name slug poster_url thumb_url')
       .exec();
+
+    if (parent_comment_id && this.notificationsService) {
+      const parent = await this.commentModel
+        .findById(parent_comment_id)
+        .select('user_id movie_slug')
+        .lean()
+        .exec();
+      const parentOwnerId = parent?.user_id ? String(parent.user_id) : '';
+      if (parentOwnerId && parentOwnerId !== String(userId)) {
+        const replierName =
+          (populated?.user_id as { name?: string; username?: string } | undefined)?.name ||
+          (populated?.user_id as { username?: string } | undefined)?.username ||
+          'Ai đó';
+        const movieName =
+          (populated?.movie_id as { name?: string } | undefined)?.name || dto.movie_slug;
+        await this.notificationsService.createSafe({
+          userId: parentOwnerId,
+          type: 'comment_reply',
+          title: `${replierName} đã trả lời bình luận của bạn`,
+          message: `Trong phim "${movieName}": ${dto.content.slice(0, 120)}`,
+          link: dto.movie_slug ? `/phim/${dto.movie_slug}` : undefined,
+        });
+      }
+    }
+
+    return populated;
   }
 
   // Thích / bỏ thích bình luận

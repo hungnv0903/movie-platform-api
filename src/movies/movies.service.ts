@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, Inject } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Inject, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
@@ -8,6 +8,7 @@ import { Category } from '../schemas/category.schema.js';
 import { Country } from '../schemas/country.schema.js';
 import { CreateMovieDto } from './dto/create-movie.dto.js';
 import { UpdateMovieDto } from './dto/update-movie.dto.js';
+import { TmdbService } from '../tmdb/tmdb.service.js';
 import { escapeRegex } from '../utils/regex.js';
 import {
   safeCacheGet,
@@ -42,6 +43,7 @@ export class MoviesService {
     @InjectModel(Category.name) private categoryModel: Model<Category>,
     @InjectModel(Country.name) private countryModel: Model<Country>,
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
+    @Optional() private readonly tmdbService?: TmdbService,
   ) {}
 
   async findAll(options: MovieFilterOptions = {}) {
@@ -298,5 +300,53 @@ export class MoviesService {
   async getMovieYears() {
     const years = await this.movieModel.distinct('year').exec();
     return years.filter(y => y).sort((a, b) => b - a);
+  }
+
+  async syncBackdrop(id: string, force = false) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new BadRequestException('ID phim không hợp lệ');
+    }
+    if (!this.tmdbService) {
+      throw new BadRequestException('TMDB service chưa được cấu hình');
+    }
+    const movie = await this.movieModel.findById(id).exec();
+    if (!movie) {
+      throw new NotFoundException(`Phim với ID ${id} không tồn tại`);
+    }
+    if (!force && movie.backdrop_url) {
+      return {
+        status: 'skipped' as const,
+        backdrop_url: movie.backdrop_url,
+        message: 'Phim đã có ảnh nền HD',
+      };
+    }
+
+    const match = await this.tmdbService.searchMovieBackdrop({
+      name: movie.name,
+      originName: movie.origin_name,
+      year: movie.year,
+      type: movie.type,
+    });
+
+    movie.tmdb_backdrop_checked_at = new Date();
+    if (match?.backdropUrl) {
+      movie.backdrop_url = match.backdropUrl;
+      await movie.save();
+      await safeCacheDel(this.cacheManager, `movies:slug:${movie.slug}`);
+      await bumpCacheVersion(this.cacheManager, 'movies');
+      await bumpCacheVersion(this.cacheManager, 'sliders');
+      return {
+        status: 'updated' as const,
+        backdrop_url: match.backdropUrl,
+        message: 'Đã đồng bộ ảnh nền HD từ TMDB',
+      };
+    }
+
+    await movie.save();
+    return {
+      status: 'not_found' as const,
+      backdrop_url: movie.backdrop_url || null,
+      message: 'Không tìm thấy ảnh nền phù hợp trên TMDB',
+    };
   }
 }

@@ -296,6 +296,31 @@ export class CrawlerService {
           }
         }
 
+        // Tự động tìm ảnh nền HD (w1280) từ TMDB nếu phim chưa từng được kiểm tra
+        const existingMovie = await this.movieModel
+          .findOne({ slug: movieData.slug })
+          .select('backdrop_url tmdb_backdrop_checked_at')
+          .lean()
+          .exec();
+
+        const backdropUpdate: { backdrop_url?: string; tmdb_backdrop_checked_at?: Date } = {};
+        if (!existingMovie?.backdrop_url && !existingMovie?.tmdb_backdrop_checked_at) {
+          try {
+            const match = await this.tmdbService.searchMovieBackdrop({
+              name: movieData.name,
+              originName: movieData.origin_name,
+              year: movieData.year,
+              type: movieData.type,
+            });
+            backdropUpdate.tmdb_backdrop_checked_at = new Date();
+            if (match?.backdropUrl) {
+              backdropUpdate.backdrop_url = match.backdropUrl;
+            }
+          } catch (bdErr) {
+            this.logger.warn(`Lỗi đồng bộ backdrop TMDB cho "${movieData.name}": ${bdErr}`);
+          }
+        }
+
         await this.movieModel.findOneAndUpdate(
           { slug: movieData.slug },
           {
@@ -307,6 +332,7 @@ export class CrawlerService {
             status: movieData.status,
             thumb_url: movieData.thumb_url,
             poster_url: movieData.poster_url,
+            ...backdropUpdate,
             is_copyright: movieData.is_copyright,
             sub_docquyen: movieData.sub_docquyen,
             chieurap: movieData.chieurap,

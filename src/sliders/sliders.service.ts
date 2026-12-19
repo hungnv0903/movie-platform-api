@@ -6,9 +6,11 @@ import { Model, Types } from 'mongoose';
 import { SliderMode, SliderSetting } from '../schemas/slider-setting.schema.js';
 import { Movie } from '../schemas/movie.schema.js';
 import { UpdateSliderDto } from './dto/update-slider.dto.js';
+import { TmdbService } from '../tmdb/tmdb.service.js';
 import {
   bumpCacheVersion,
   getCacheVersion,
+  safeCacheDel,
   safeCacheGet,
   safeCacheSet,
 } from '../utils/cache.js';
@@ -17,13 +19,14 @@ const HOME_SLIDER_KEY = 'home';
 const DEFAULT_LIMIT = 6;
 const SLIDER_CACHE_NAMESPACE = 'sliders';
 const SLIDER_MOVIE_SELECT =
-  'name slug origin_name content description type status thumb_url poster_url quality lang episode_current episode_total year time view chieurap is_public createdAt updatedAt';
+  'name slug origin_name content description type status thumb_url poster_url backdrop_url quality lang episode_current episode_total year time view chieurap is_public createdAt updatedAt';
 
 @Injectable()
 export class SlidersService {
   constructor(
     @InjectModel(SliderSetting.name) private readonly sliderModel: Model<SliderSetting>,
     @InjectModel(Movie.name) private readonly movieModel: Model<Movie>,
+    @Optional() private readonly tmdbService?: TmdbService,
     @Optional() @Inject(CACHE_MANAGER) private readonly cacheManager?: Cache,
   ) {}
 
@@ -164,5 +167,95 @@ export class SlidersService {
 
     await bumpCacheVersion(this.cacheManager, SLIDER_CACHE_NAMESPACE);
     return this.getAdminSlider();
+  }
+
+  async syncHomeSliderBackdrops(force = false) {
+    if (!this.tmdbService) {
+      throw new BadRequestException('TMDB service chưa được cấu hình');
+    }
+
+    const { mode, limit, movieIds } = await this.getOrDefaultSetting();
+    const targetMovies =
+      mode === 'manual' && movieIds.length > 0
+        ? await this.fetchOrderedMoviesByIds(movieIds, false)
+        : await this.fetchLatestMovies(limit);
+
+    const items: Array<{
+      _id: string;
+      name: string;
+      status: 'updated' | 'skipped' | 'not_found';
+      backdrop_url?: string;
+    }> = [];
+
+    let updated = 0;
+    let skipped = 0;
+    let notFound = 0;
+
+    for (const movie of targetMovies) {
+      const id = String(movie._id);
+      if (!force && movie.backdrop_url) {
+        skipped++;
+        items.push({
+          _id: id,
+          name: movie.name,
+          status: 'skipped',
+          backdrop_url: movie.backdrop_url,
+        });
+        continue;
+      }
+
+      const match = await this.tmdbService.searchMovieBackdrop({
+        name: movie.name,
+        originName: movie.origin_name,
+        year: movie.year,
+        type: movie.type,
+      });
+
+      if (match?.backdropUrl) {
+        await this.movieModel
+          .findByIdAndUpdate(movie._id, {
+            $set: {
+              backdrop_url: match.backdropUrl,
+              tmdb_backdrop_checked_at: new Date(),
+            },
+          })
+          .exec();
+        if (movie.slug) {
+          await safeCacheDel(this.cacheManager, `movies:slug:${movie.slug}`);
+        }
+        updated++;
+        items.push({
+          _id: id,
+          name: movie.name,
+          status: 'updated',
+          backdrop_url: match.backdropUrl,
+        });
+      } else {
+        await this.movieModel
+          .findByIdAndUpdate(movie._id, {
+            $set: { tmdb_backdrop_checked_at: new Date() },
+          })
+          .exec();
+        notFound++;
+        items.push({
+          _id: id,
+          name: movie.name,
+          status: 'not_found',
+        });
+      }
+    }
+
+    if (updated > 0) {
+      await bumpCacheVersion(this.cacheManager, SLIDER_CACHE_NAMESPACE);
+      await bumpCacheVersion(this.cacheManager, 'movies');
+    }
+
+    return {
+      totalChecked: targetMovies.length,
+      updated,
+      skipped,
+      notFound,
+      items,
+    };
   }
 }

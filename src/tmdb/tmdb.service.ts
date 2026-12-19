@@ -11,6 +11,21 @@ export interface TmdbPersonResult {
   name?: string;
 }
 
+export interface TmdbBackdropInput {
+  name?: string;
+  originName?: string;
+  year?: number;
+  type?: string;
+}
+
+export interface TmdbBackdropResult {
+  backdropUrl: string;
+  tmdbId?: number;
+  mediaType: 'movie' | 'tv';
+  title?: string;
+  year?: number;
+}
+
 @Injectable()
 export class TmdbService {
   private readonly logger = new Logger(TmdbService.name);
@@ -197,5 +212,125 @@ export class TmdbService {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Chuẩn hóa base URL ảnh TMDB sang kích thước mong muốn (mặc định w1280 cho backdrop HD)
+   */
+  private getImageUrl(path: string, size: 'w500' | 'w1280' | 'original' = 'w1280'): string {
+    const base = this.imageBaseUrl.replace(/\/(w\d+|original)\/?$/i, '');
+    const normalizedBase = base.includes('image.tmdb.org') ? base : 'https://image.tmdb.org/t/p';
+    return `${normalizedBase}/${size}${path}`;
+  }
+
+  /**
+   * Tách các biến thể tên phim (phân tách bởi "/" và bỏ hậu tố năm/bản)
+   */
+  private buildTitleQueries(input: TmdbBackdropInput): string[] {
+    const raw = [input.originName, input.name]
+      .filter((v): v is string => Boolean(v && v.trim()))
+      .flatMap((v) => v.split('/'));
+
+    const seen = new Set<string>();
+    const queries: string[] = [];
+    for (const part of raw) {
+      const trimmed = part.trim();
+      const cleaned = trimmed
+        .replace(/\(\s*(?:bản\s*)?\d{4}\s*\)/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      for (const candidate of [cleaned, trimmed]) {
+        if (!candidate) continue;
+        const key = candidate.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        queries.push(candidate);
+      }
+    }
+    return queries;
+  }
+
+  /**
+   * Tìm kiếm backdrop độ phân giải cao (w1280) từ TMDB, ưu tiên khớp loại phim và năm phát hành
+   */
+  async searchMovieBackdrop(input: TmdbBackdropInput): Promise<TmdbBackdropResult | null> {
+    const queries = this.buildTitleQueries(input);
+    if (queries.length === 0) return null;
+
+    const preferredMedia: 'movie' | 'tv' = input.type === 'single' ? 'movie' : 'tv';
+    const targetYear = typeof input.year === 'number' && input.year > 1900 ? input.year : undefined;
+
+    for (const query of queries) {
+      try {
+        const response = await axios.get(`${this.baseUrl}/search/multi`, {
+          params: {
+            api_key: this.apiKey,
+            query,
+            include_adult: false,
+          },
+          timeout: 6000,
+        });
+
+        const results = (response.data?.results as Array<{
+          id?: number;
+          media_type?: string;
+          title?: string;
+          name?: string;
+          release_date?: string;
+          first_air_date?: string;
+          backdrop_path?: string | null;
+          popularity?: number;
+        }>) || [];
+
+        const candidates = results
+          .filter(
+            (r) =>
+              (r.media_type === 'movie' || r.media_type === 'tv') &&
+              Boolean(r.backdrop_path),
+          )
+          .map((r) => {
+            const rawDate = r.release_date || r.first_air_date || '';
+            const hitYear = rawDate.length >= 4 ? Number(rawDate.slice(0, 4)) : undefined;
+            return { ...r, hitYear };
+          })
+          .filter((r) => {
+            if (!targetYear) return true;
+            if (!r.hitYear || Number.isNaN(r.hitYear)) return false;
+            return Math.abs(r.hitYear - targetYear) <= 1;
+          });
+
+        if (candidates.length === 0) continue;
+
+        candidates.sort((a, b) => {
+          const aTypeMatch = a.media_type === preferredMedia ? 1 : 0;
+          const bTypeMatch = b.media_type === preferredMedia ? 1 : 0;
+          if (aTypeMatch !== bTypeMatch) return bTypeMatch - aTypeMatch;
+
+          if (targetYear) {
+            const aExact = a.hitYear === targetYear ? 1 : 0;
+            const bExact = b.hitYear === targetYear ? 1 : 0;
+            if (aExact !== bExact) return bExact - aExact;
+          }
+
+          return (b.popularity || 0) - (a.popularity || 0);
+        });
+
+        const best = candidates[0];
+        if (!best.backdrop_path) continue;
+
+        return {
+          backdropUrl: this.getImageUrl(best.backdrop_path, 'w1280'),
+          tmdbId: best.id,
+          mediaType: best.media_type as 'movie' | 'tv',
+          title: best.title || best.name,
+          year: best.hitYear,
+        };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error';
+        this.logger.warn(`Lỗi tìm backdrop TMDB cho "${query}": ${msg}`);
+      }
+    }
+
+    return null;
   }
 }

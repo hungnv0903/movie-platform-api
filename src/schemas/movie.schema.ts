@@ -57,6 +57,12 @@ export class Movie extends Document {
   @Prop()
   poster_url: string;
 
+  @Prop()
+  backdrop_url?: string;
+
+  @Prop()
+  tmdb_backdrop_checked_at?: Date;
+
   @Prop([String])
   galleries: string[];
 

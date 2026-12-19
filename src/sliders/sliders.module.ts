@@ -4,6 +4,7 @@ import { SlidersController } from './sliders.controller.js';
 import { SlidersService } from './sliders.service.js';
 import { SliderSetting, SliderSettingSchema } from '../schemas/slider-setting.schema.js';
 import { Movie, MovieSchema } from '../schemas/movie.schema.js';
+import { TmdbModule } from '../tmdb/tmdb.module.js';
 
 @Module({
   imports: [
@@ -11,6 +12,7 @@ import { Movie, MovieSchema } from '../schemas/movie.schema.js';
       { name: SliderSetting.name, schema: SliderSettingSchema },
       { name: Movie.name, schema: MovieSchema },
     ]),
+    TmdbModule,
   ],
   controllers: [SlidersController],
   providers: [SlidersService],

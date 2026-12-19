@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Put, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { SlidersService } from './sliders.service.js';
 import { UpdateSliderDto } from './dto/update-slider.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
@@ -34,5 +34,15 @@ export class SlidersController {
   @ApiOperation({ summary: 'Cập nhật cấu hình slider trang chủ (Admin)' })
   updateHomeSlider(@Body() dto: UpdateSliderDto) {
     return this.slidersService.updateHomeSlider(dto);
+  }
+
+  @Post('admin/sync-backdrops')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('movie:update')
+  @ApiQuery({ name: 'force', required: false, type: Boolean, description: 'Bắt buộc tải lại backdrop từ TMDB dù phim đã có backdrop_url' })
+  @ApiOperation({ summary: 'Đồng bộ ảnh nền HD (w1280) từ TMDB cho các phim trong slider trang chủ (Admin)' })
+  syncHomeSliderBackdrops(@Query('force') force?: string) {
+    return this.slidersService.syncHomeSliderBackdrops(force === 'true');
   }
 }

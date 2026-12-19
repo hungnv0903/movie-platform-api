@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, NotFoundException, ConflictException, BadRequestException, Optional } from '@nestjs/common';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Model, Types, Document } from 'mongoose';
+import type { Connection } from 'mongoose';
 import { User } from '../schemas/user.schema.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
@@ -11,7 +12,10 @@ import * as bcrypt from 'bcrypt';
 
 @Injectable()
 export class UsersService {
-  constructor(@InjectModel(User.name) private userModel: Model<User>) {}
+  constructor(
+    @InjectModel(User.name) private userModel: Model<User>,
+    @Optional() @InjectConnection() private readonly connection?: Connection,
+  ) {}
 
   async findAll(page: number = 1, limit: number = 20, search?: string) {
     const skip = (page - 1) * limit;
@@ -228,6 +232,28 @@ export class UsersService {
       throw new NotFoundException('Không tìm thấy người dùng');
     }
     return user.favorite_movies || [];
+  }
+
+  async deleteMyAccount(userId: string) {
+    if (!Types.ObjectId.isValid(userId)) {
+      throw new BadRequestException('ID người dùng không hợp lệ');
+    }
+    const userObjId = new Types.ObjectId(userId);
+    const user = await this.userModel.findByIdAndDelete(userObjId).exec();
+    if (!user) {
+      throw new NotFoundException('Không tìm thấy người dùng');
+    }
+
+    if (this.connection) {
+      const collections = ['playlists', 'ratings', 'watch_histories', 'notifications'];
+      await Promise.allSettled(
+        collections.map((name) =>
+          this.connection!.collection(name).deleteMany({ user_id: userObjId }),
+        ),
+      );
+    }
+
+    return { success: true, message: 'Đã xóa tài khoản và dữ liệu cá nhân thành công' };
   }
 }
 

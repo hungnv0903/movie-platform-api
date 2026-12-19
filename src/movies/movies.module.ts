@@ -5,6 +5,7 @@ import { MoviesService } from './movies.service.js';
 import { Movie, MovieSchema } from '../schemas/movie.schema.js';
 import { Category, CategorySchema } from '../schemas/category.schema.js';
 import { Country, CountrySchema } from '../schemas/country.schema.js';
+import { TmdbModule } from '../tmdb/tmdb.module.js';
 
 @Module({
   imports: [
@@ -13,6 +14,7 @@ import { Country, CountrySchema } from '../schemas/country.schema.js';
       { name: Category.name, schema: CategorySchema },
       { name: Country.name, schema: CountrySchema },
     ]),
+    TmdbModule,
   ],
   controllers: [MoviesController],
   providers: [MoviesService],
