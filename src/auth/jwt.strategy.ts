@@ -4,20 +4,24 @@ import { PassportStrategy } from '@nestjs/passport';
 import { Strategy } from 'passport-jwt';
 import { Request } from 'express';
 
+export function extractJwtFromRequest(req: Request): string | null {
+  // Ưu tiên Authorization Bearer header trước (tránh xung đột cookie khi cùng trình duyệt
+  // mở đồng thời Web phim với tài khoản user và Admin CMS với tài khoản admin trên cùng API domain).
+  const authHeader = req.headers?.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const bearerToken = authHeader.substring(7).trim();
+    if (bearerToken) return bearerToken;
+  }
+  const cookieToken = req.cookies?.access_token;
+  if (cookieToken) return cookieToken;
+  return null;
+}
+
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(configService: ConfigService) {
     super({
-      jwtFromRequest: (req: Request) => {
-        // Ưu tiên từ cookie (httpOnly), sau đó từ Authorization header
-        const cookieToken = req.cookies?.access_token;
-        if (cookieToken) return cookieToken;
-        const authHeader = req.headers.authorization;
-        if (authHeader && authHeader.startsWith('Bearer ')) {
-          return authHeader.substring(7);
-        }
-        return null;
-      },
+      jwtFromRequest: extractJwtFromRequest,
       ignoreExpiration: false,
       secretOrKey: configService.getOrThrow<string>('JWT_SECRET'),
     });
