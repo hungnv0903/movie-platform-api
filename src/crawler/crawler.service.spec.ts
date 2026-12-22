@@ -150,4 +150,55 @@ describe('CrawlerService', () => {
     expect(firstResult.is_success).toBe(true);
     expect(vi.mocked(axios.get)).toHaveBeenCalledTimes(1);
   });
+
+  it('rejects invalid country slug cleanly without calling phimapi', async () => {
+    const result = await service.syncMoviesByCountry('bad/slug!', 1, 24, true);
+
+    expect(result.is_success).toBe(false);
+    expect(result.failed).toBe(1);
+    expect(result.message).toContain('không hợp lệ');
+    expect(vi.mocked(axios.get)).not.toHaveBeenCalled();
+  });
+
+  it('syncs movies by country slug and exposes pagination metadata', async () => {
+    vi.mocked(axios.get).mockResolvedValueOnce({
+      data: {
+        data: {
+          items: [],
+          params: { pagination: { totalItems: 2155, totalPages: 90 } },
+        },
+      },
+    } as any);
+
+    const result = await service.syncMoviesByCountry('han-quoc', 1, 24, true);
+
+    expect(result.is_success).toBe(true);
+    expect(result.country).toBe('han-quoc');
+    expect(result.totalItems).toBe(2155);
+    expect(result.totalPages).toBe(90);
+    expect(vi.mocked(axios.get)).toHaveBeenCalledWith(
+      'https://phimapi.example.com/v1/api/quoc-gia/han-quoc?page=1&limit=24',
+      expect.any(Object),
+    );
+  });
+
+  it('skips overlapping syncMoviesByCountry call via concurrency lock', async () => {
+    let resolveRequest!: (value: any) => void;
+    const deferred = new Promise((resolve) => {
+      resolveRequest = resolve;
+    });
+    vi.mocked(axios.get).mockReturnValueOnce(deferred as any);
+
+    const firstCall = service.syncMoviesByCountry('viet-nam', 1, 24, true);
+    const secondResult = await service.syncMoviesByCountry('nhat-ban', 1, 24, true);
+
+    expect(secondResult.synced).toBe(0);
+    expect(secondResult.failed).toBe(0);
+    expect(secondResult.message).toContain('đang chạy');
+
+    resolveRequest({ data: { data: { items: [] } } });
+    const firstResult = await firstCall;
+    expect(firstResult.is_success).toBe(true);
+    expect(vi.mocked(axios.get)).toHaveBeenCalledTimes(1);
+  });
 });

@@ -110,6 +110,44 @@ export class CrawlerController {
     return result;
   }
 
+  @Post('country/:slug')
+  @ApiOperation({ summary: 'Kích hoạt crawler đồng bộ phim theo quốc gia (Admin)' })
+  @ApiParam({ name: 'slug', required: true, description: 'Slug quốc gia (VD: han-quoc, trung-quoc, au-my, viet-nam)' })
+  @ApiQuery({ name: 'page', required: false, type: Number, description: 'Trang cần đồng bộ' })
+  @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Số lượng mỗi trang (1-48)' })
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('crawler:trigger')
+  async syncCountryMovies(
+    @Param('slug') slug: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const safeSlug = String(slug || '').trim().toLowerCase();
+    if (!/^[a-z0-9-]+$/.test(safeSlug)) {
+      throw new BadRequestException('Slug quốc gia không hợp lệ');
+    }
+    const pageNum = Number(page) || 1;
+    const limitNum = Number(limit) || 24;
+    const start = Date.now();
+    const result = await this.crawlerService.syncMoviesByCountry(safeSlug, pageNum, limitNum, true);
+    const duration = Date.now() - start;
+
+    await this.crawlerHistoryService.create({
+      task_type: 'country_movies',
+      slug: safeSlug,
+      synced: result.synced,
+      failed: result.failed,
+      total: result.total,
+      page: result.page,
+      duration_ms: duration,
+      message: result.message,
+      is_success: result.is_success ?? result.failed === 0,
+    });
+
+    return result;
+  }
+
   @Post('movies/:slug')
   @ApiOperation({ summary: 'Kích hoạt crawler đồng bộ chi tiết 1 phim theo slug (Admin)' })
   @ApiParam({ name: 'slug', required: true, description: 'Slug của phim cần đồng bộ' })

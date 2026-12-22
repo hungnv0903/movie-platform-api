@@ -48,6 +48,12 @@ export interface SyncCategoryMoviesResult extends SyncRecentMoviesResult {
   totalPages?: number;
 }
 
+export interface SyncCountryMoviesResult extends SyncRecentMoviesResult {
+  country: string;
+  totalItems?: number;
+  totalPages?: number;
+}
+
 export interface SyncTaxonomyResult {
   message: string;
   categories: { synced: number; failed: number };
@@ -73,6 +79,7 @@ export class CrawlerService {
   private isSyncingRecent = false;
   private isSyncingCinema = false;
   private isSyncingCategory = false;
+  private isSyncingCountry = false;
   private isSyncingTaxonomies = false;
 
   constructor(
@@ -437,6 +444,121 @@ export class CrawlerService {
       };
     } finally {
       this.isSyncingCategory = false;
+    }
+  }
+
+  async syncMoviesByCountry(
+    slug: string,
+    page: number = 1,
+    limit: number = 24,
+    force = false,
+  ): Promise<SyncCountryMoviesResult> {
+    const safeSlug = String(slug || '').trim().toLowerCase();
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.min(48, Math.max(1, Number(limit) || 24));
+
+    if (!/^[a-z0-9-]+$/.test(safeSlug)) {
+      return {
+        message: 'Slug quốc gia không hợp lệ',
+        country: safeSlug,
+        page: safePage,
+        total: 0,
+        synced: 0,
+        failed: 1,
+        is_success: false,
+        results: [],
+      };
+    }
+
+    if (this.isSyncingCountry) {
+      return {
+        message: 'Tiến trình đồng bộ phim theo quốc gia đang chạy, vui lòng thử lại sau',
+        country: safeSlug,
+        page: safePage,
+        total: 0,
+        synced: 0,
+        failed: 0,
+        is_success: true,
+        results: [],
+      };
+    }
+
+    this.isSyncingCountry = true;
+    const startTime = Date.now();
+    try {
+      const response = await this.retryRequest(() =>
+        axios.get(
+          this.getPhimApiUrl(
+            `/v1/api/quoc-gia/${encodeURIComponent(safeSlug)}?page=${safePage}&limit=${safeLimit}`,
+          ),
+          { timeout: REQUEST_TIMEOUT_MS },
+        ),
+      );
+      const items = (response.data?.data?.items || response.data?.items) as
+        | PhimApiListItem[]
+        | undefined;
+      const pagination = response.data?.data?.params?.pagination as
+        | { totalItems?: number; totalPages?: number; totalItemsPerPage?: number }
+        | undefined;
+
+      const results: SyncMovieResult[] = [];
+      if (items && Array.isArray(items)) {
+        const batchedResults = await this.concurrentBatch(
+          items.filter((item) => item.slug),
+          (item) => this.syncMovieDetail(item.slug!, force),
+          CONCURRENCY_LIMIT,
+        );
+        results.push(...batchedResults);
+      }
+
+      const failedCount = results.filter((r) => !r.synced).length;
+      const syncedCount = results.filter((r) => r.synced).length;
+      if (syncedCount > 0) {
+        await bumpCacheVersion(this.cacheManager, 'movies');
+        await safeCacheDel(this.cacheManager, 'categories:all');
+        await safeCacheDel(this.cacheManager, 'countries:all');
+        await bumpCacheVersion(this.cacheManager, 'actors');
+      }
+
+      const totalItems =
+        typeof pagination?.totalItems === 'number' ? pagination.totalItems : undefined;
+      const totalPages =
+        typeof pagination?.totalPages === 'number'
+          ? pagination.totalPages
+          : totalItems !== undefined
+            ? Math.ceil(totalItems / safeLimit)
+            : undefined;
+
+      this.logger.log(
+        `syncMoviesByCountry(${safeSlug}) completed in ${Date.now() - startTime}ms — total: ${results.length}, synced: ${syncedCount}`,
+      );
+      return {
+        message: `Đồng bộ quốc gia "${safeSlug}" hoàn tất`,
+        country: safeSlug,
+        page: safePage,
+        total: results.length,
+        synced: syncedCount,
+        failed: failedCount,
+        is_success: failedCount === 0,
+        totalItems,
+        totalPages,
+        results,
+      };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Unknown error';
+      this.logger.error(`Error fetching movies by country "${safeSlug}": ${msg}`);
+      return {
+        message: `Không thể lấy danh sách phim quốc gia "${safeSlug}": ${msg}`,
+        country: safeSlug,
+        page: safePage,
+        total: 0,
+        synced: 0,
+        failed: 1,
+        is_success: false,
+        results: [],
+      };
+    } finally {
+      this.isSyncingCountry = false;
     }
   }
 
