@@ -470,7 +470,10 @@ export class CrawlerService {
       const catResponse = await this.retryRequest(() =>
         axios.get(this.getPhimApiUrl('/the-loai'), { timeout: REQUEST_TIMEOUT_MS }),
       );
-      const categories = catResponse.data?.items as PhimApiTaxonomyItem[] | undefined;
+      const catRaw = catResponse.data;
+      const categories = (
+        Array.isArray(catRaw) ? catRaw : catRaw?.items || catRaw?.data?.items
+      ) as PhimApiTaxonomyItem[] | undefined;
 
       if (categories && Array.isArray(categories)) {
         const catResults = await this.concurrentBatch(
@@ -496,7 +499,10 @@ export class CrawlerService {
       const countResponse = await this.retryRequest(() =>
         axios.get(this.getPhimApiUrl('/quoc-gia'), { timeout: REQUEST_TIMEOUT_MS }),
       );
-      const countries = countResponse.data?.items as PhimApiTaxonomyItem[] | undefined;
+      const countRaw = countResponse.data;
+      const countries = (
+        Array.isArray(countRaw) ? countRaw : countRaw?.items || countRaw?.data?.items
+      ) as PhimApiTaxonomyItem[] | undefined;
 
       if (countries && Array.isArray(countries)) {
         const countResults = await this.concurrentBatch(
