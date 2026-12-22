@@ -42,6 +42,12 @@ export interface SyncRecentMoviesResult {
   results: SyncMovieResult[];
 }
 
+export interface SyncCategoryMoviesResult extends SyncRecentMoviesResult {
+  category: string;
+  totalItems?: number;
+  totalPages?: number;
+}
+
 export interface SyncTaxonomyResult {
   message: string;
   categories: { synced: number; failed: number };
@@ -66,6 +72,7 @@ export class CrawlerService {
   private startupSyncTriggered = false;
   private isSyncingRecent = false;
   private isSyncingCinema = false;
+  private isSyncingCategory = false;
   private isSyncingTaxonomies = false;
 
   constructor(
@@ -309,6 +316,127 @@ export class CrawlerService {
       };
     } finally {
       this.isSyncingCinema = false;
+    }
+  }
+
+  async syncMoviesByCategory(
+    slug: string,
+    page: number = 1,
+    limit: number = 24,
+    force = false,
+  ): Promise<SyncCategoryMoviesResult> {
+    const safeSlug = String(slug || '').trim().toLowerCase();
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.min(48, Math.max(1, Number(limit) || 24));
+
+    if (!/^[a-z0-9-]+$/.test(safeSlug)) {
+      return {
+        message: 'Slug thể loại không hợp lệ',
+        category: safeSlug,
+        page: safePage,
+        total: 0,
+        synced: 0,
+        failed: 1,
+        is_success: false,
+        results: [],
+      };
+    }
+
+    // phimapi.com không có /v1/api/the-loai/chieu-rap (404); chuyển sang endpoint phim chiếu rạp
+    if (safeSlug === 'chieu-rap') {
+      const cinemaResult = await this.syncCinemaMovies(safePage, safeLimit, force);
+      return { ...cinemaResult, category: safeSlug };
+    }
+
+    if (this.isSyncingCategory) {
+      return {
+        message: 'Tiến trình đồng bộ phim theo thể loại đang chạy, vui lòng thử lại sau',
+        category: safeSlug,
+        page: safePage,
+        total: 0,
+        synced: 0,
+        failed: 0,
+        is_success: true,
+        results: [],
+      };
+    }
+
+    this.isSyncingCategory = true;
+    const startTime = Date.now();
+    try {
+      const response = await this.retryRequest(() =>
+        axios.get(
+          this.getPhimApiUrl(
+            `/v1/api/the-loai/${encodeURIComponent(safeSlug)}?page=${safePage}&limit=${safeLimit}`,
+          ),
+          { timeout: REQUEST_TIMEOUT_MS },
+        ),
+      );
+      const items = (response.data?.data?.items || response.data?.items) as
+        | PhimApiListItem[]
+        | undefined;
+      const pagination = response.data?.data?.params?.pagination as
+        | { totalItems?: number; totalPages?: number; totalItemsPerPage?: number }
+        | undefined;
+
+      const results: SyncMovieResult[] = [];
+      if (items && Array.isArray(items)) {
+        const batchedResults = await this.concurrentBatch(
+          items.filter((item) => item.slug),
+          (item) => this.syncMovieDetail(item.slug!, force),
+          CONCURRENCY_LIMIT,
+        );
+        results.push(...batchedResults);
+      }
+
+      const failedCount = results.filter((r) => !r.synced).length;
+      const syncedCount = results.filter((r) => r.synced).length;
+      if (syncedCount > 0) {
+        await bumpCacheVersion(this.cacheManager, 'movies');
+        await safeCacheDel(this.cacheManager, 'categories:all');
+        await safeCacheDel(this.cacheManager, 'countries:all');
+        await bumpCacheVersion(this.cacheManager, 'actors');
+      }
+
+      const totalItems =
+        typeof pagination?.totalItems === 'number' ? pagination.totalItems : undefined;
+      const totalPages =
+        typeof pagination?.totalPages === 'number'
+          ? pagination.totalPages
+          : totalItems !== undefined
+            ? Math.ceil(totalItems / safeLimit)
+            : undefined;
+
+      this.logger.log(
+        `syncMoviesByCategory(${safeSlug}) completed in ${Date.now() - startTime}ms — total: ${results.length}, synced: ${syncedCount}`,
+      );
+      return {
+        message: `Đồng bộ thể loại "${safeSlug}" hoàn tất`,
+        category: safeSlug,
+        page: safePage,
+        total: results.length,
+        synced: syncedCount,
+        failed: failedCount,
+        is_success: failedCount === 0,
+        totalItems,
+        totalPages,
+        results,
+      };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Unknown error';
+      this.logger.error(`Error fetching movies by category "${safeSlug}": ${msg}`);
+      return {
+        message: `Không thể lấy danh sách phim thể loại "${safeSlug}": ${msg}`,
+        category: safeSlug,
+        page: safePage,
+        total: 0,
+        synced: 0,
+        failed: 1,
+        is_success: false,
+        results: [],
+      };
+    } finally {
+      this.isSyncingCategory = false;
     }
   }
 

@@ -86,4 +86,68 @@ describe('CrawlerService', () => {
     expect(result.is_success).toBe(false);
     expect(result.message).toContain('Network down');
   });
+
+  it('rejects invalid category slug cleanly without calling phimapi', async () => {
+    const result = await service.syncMoviesByCategory('../bad slug!', 1, 24, true);
+
+    expect(result.is_success).toBe(false);
+    expect(result.failed).toBe(1);
+    expect(result.message).toContain('không hợp lệ');
+    expect(vi.mocked(axios.get)).not.toHaveBeenCalled();
+  });
+
+  it('delegates chieu-rap category slug to syncCinemaMovies endpoint', async () => {
+    vi.mocked(axios.get).mockResolvedValueOnce({ data: { data: { items: [] } } } as any);
+
+    const result = await service.syncMoviesByCategory('chieu-rap', 2, 12, true);
+
+    expect(result.is_success).toBe(true);
+    expect(result.category).toBe('chieu-rap');
+    expect(vi.mocked(axios.get)).toHaveBeenCalledWith(
+      'https://phimapi.example.com/v1/api/danh-sach/phim-chieu-rap?page=2&limit=12',
+      expect.any(Object),
+    );
+  });
+
+  it('syncs movies by category slug and exposes pagination metadata', async () => {
+    vi.mocked(axios.get).mockResolvedValueOnce({
+      data: {
+        data: {
+          items: [],
+          params: { pagination: { totalItems: 79, totalPages: 4 } },
+        },
+      },
+    } as any);
+
+    const result = await service.syncMoviesByCategory('phim-18', 1, 24, true);
+
+    expect(result.is_success).toBe(true);
+    expect(result.category).toBe('phim-18');
+    expect(result.totalItems).toBe(79);
+    expect(result.totalPages).toBe(4);
+    expect(vi.mocked(axios.get)).toHaveBeenCalledWith(
+      'https://phimapi.example.com/v1/api/the-loai/phim-18?page=1&limit=24',
+      expect.any(Object),
+    );
+  });
+
+  it('skips overlapping syncMoviesByCategory call via concurrency lock', async () => {
+    let resolveRequest!: (value: any) => void;
+    const deferred = new Promise((resolve) => {
+      resolveRequest = resolve;
+    });
+    vi.mocked(axios.get).mockReturnValueOnce(deferred as any);
+
+    const firstCall = service.syncMoviesByCategory('hanh-dong', 1, 24, true);
+    const secondResult = await service.syncMoviesByCategory('tinh-cam', 1, 24, true);
+
+    expect(secondResult.synced).toBe(0);
+    expect(secondResult.failed).toBe(0);
+    expect(secondResult.message).toContain('đang chạy');
+
+    resolveRequest({ data: { data: { items: [] } } });
+    const firstResult = await firstCall;
+    expect(firstResult.is_success).toBe(true);
+    expect(vi.mocked(axios.get)).toHaveBeenCalledTimes(1);
+  });
 });
