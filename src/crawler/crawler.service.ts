@@ -65,6 +65,7 @@ export class CrawlerService {
   private readonly logger = new Logger(CrawlerService.name);
   private startupSyncTriggered = false;
   private isSyncingRecent = false;
+  private isSyncingCinema = false;
   private isSyncingTaxonomies = false;
 
   constructor(
@@ -234,7 +235,88 @@ export class CrawlerService {
     }
   }
 
-  async syncMovieDetail(slug: string, force = false): Promise<SyncMovieResult> {
+  async syncCinemaMovies(page: number = 1, limit: number = 24, force = false): Promise<SyncRecentMoviesResult> {
+    if (this.isSyncingCinema) {
+      return {
+        message: 'Tiến trình đồng bộ phim chiếu rạp đang chạy, vui lòng thử lại sau',
+        page,
+        total: 0,
+        synced: 0,
+        failed: 0,
+        is_success: true,
+        results: [],
+      };
+    }
+
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.min(48, Math.max(1, Number(limit) || 24));
+    this.isSyncingCinema = true;
+    const startTime = Date.now();
+    try {
+      const response = await this.retryRequest(() =>
+        axios.get(
+          this.getPhimApiUrl(`/v1/api/danh-sach/phim-chieu-rap?page=${safePage}&limit=${safeLimit}`),
+          { timeout: REQUEST_TIMEOUT_MS },
+        ),
+      );
+      const items = (response.data?.data?.items || response.data?.items) as
+        | PhimApiListItem[]
+        | undefined;
+      const results: SyncMovieResult[] = [];
+
+      if (items && Array.isArray(items)) {
+        const batchedResults = await this.concurrentBatch(
+          items.filter((item) => item.slug),
+          (item) => this.syncMovieDetail(item.slug!, force, true),
+          CONCURRENCY_LIMIT,
+        );
+        results.push(...batchedResults);
+      }
+
+      const failedCount = results.filter((r) => !r.synced).length;
+      const syncedCount = results.filter((r) => r.synced).length;
+      if (syncedCount > 0) {
+        await bumpCacheVersion(this.cacheManager, 'movies');
+        await safeCacheDel(this.cacheManager, 'categories:all');
+        await safeCacheDel(this.cacheManager, 'countries:all');
+        await bumpCacheVersion(this.cacheManager, 'actors');
+        await bumpCacheVersion(this.cacheManager, 'sliders');
+      }
+
+      this.logger.log(
+        `syncCinemaMovies completed in ${Date.now() - startTime}ms — total: ${results.length}, synced: ${syncedCount}`,
+      );
+      return {
+        message: 'Đồng bộ phim chiếu rạp hoàn tất',
+        page: safePage,
+        total: results.length,
+        synced: syncedCount,
+        failed: failedCount,
+        is_success: failedCount === 0,
+        results,
+      };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Unknown error';
+      this.logger.error(`Error fetching cinema movies: ${msg}`);
+      return {
+        message: `Không thể lấy danh sách phim chiếu rạp: ${msg}`,
+        page: safePage,
+        total: 0,
+        synced: 0,
+        failed: 1,
+        is_success: false,
+        results: [],
+      };
+    } finally {
+      this.isSyncingCinema = false;
+    }
+  }
+
+  async syncMovieDetail(
+    slug: string,
+    force = false,
+    forceChieuRap = false,
+  ): Promise<SyncMovieResult> {
     const cacheKey = `crawler:movie:${slug}`;
     if (!force) {
       try {
@@ -335,7 +417,7 @@ export class CrawlerService {
             ...backdropUpdate,
             is_copyright: movieData.is_copyright,
             sub_docquyen: movieData.sub_docquyen,
-            chieurap: movieData.chieurap,
+            chieurap: forceChieuRap ? true : movieData.chieurap,
             trailer_url: movieData.trailer_url,
             time: movieData.time,
             episode_current: movieData.episode_current,
