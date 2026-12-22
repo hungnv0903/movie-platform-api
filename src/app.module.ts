@@ -27,6 +27,7 @@ import { CacheModule as CacheAdminController } from './cache/cache.module.js';
 import { TmdbModule } from './tmdb/tmdb.module.js';
 import { SlidersModule } from './sliders/sliders.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { buildRedisClientOptions } from './utils/redis-config.js';
 
 @Module({
   imports: [
@@ -43,9 +44,7 @@ import { NotificationsModule } from './notifications/notifications.module.js';
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
         store: 'cache-manager-redis-store',
-        host: configService.get<string>('REDIS_HOST') || 'localhost',
-        port: Number(configService.get<string>('REDIS_PORT') || 6379),
-        password: configService.get<string>('REDIS_PASSWORD') || undefined,
+        ...buildRedisClientOptions(configService),
         ttl: 300,
       }),
     }),

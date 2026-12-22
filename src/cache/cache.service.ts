@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, BadGatewayException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createClient } from 'redis';
+import { buildRedisClientOptions } from '../utils/redis-config.js';
 
 type AdminRedisClient = ReturnType<typeof createClient>;
 
@@ -32,18 +33,7 @@ export class CacheService implements OnModuleDestroy {
   constructor(private readonly configService: ConfigService) {}
 
   private createClientInstance(): AdminRedisClient {
-    const host = this.configService.get<string>('REDIS_HOST') || 'localhost';
-    const port = Number(this.configService.get<string>('REDIS_PORT') || 6379);
-    const password = this.configService.get<string>('REDIS_PASSWORD') || undefined;
-
-    const client = createClient({
-      socket: {
-        host,
-        port,
-        connectTimeout: 5000,
-      },
-      ...(password ? { username: 'default', password } : {}),
-    });
+    const client = createClient(buildRedisClientOptions(this.configService));
     client.on('error', (error) => {
       this.logger.error(`Redis admin client error: ${error.message}`);
     });

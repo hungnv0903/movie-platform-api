@@ -27,7 +27,6 @@ const SEED_ADMIN_ENV_VARS = [
 const PROD_REQUIRED_ENV_VARS = [
   'CORS_ORIGINS',
   'JWT_REFRESH_SECRET',
-  'REDIS_PASSWORD',
 ];
 
 function isPlaceholder(value: string): boolean {
@@ -71,8 +70,19 @@ export function validateEnv() {
       errors.push('JWT_REFRESH_SECRET must differ from JWT_SECRET in production');
     }
 
+    const redisUrl = (process.env.REDIS_URL ?? '').trim();
     const redisPassword = process.env.REDIS_PASSWORD ?? '';
-    if (redisPassword.length < 12) {
+    if (redisUrl) {
+      if (isPlaceholder(redisUrl)) {
+        errors.push('REDIS_URL must not use a placeholder value');
+      } else if (!/^rediss?:\/\//i.test(redisUrl)) {
+        errors.push('REDIS_URL must start with redis:// or rediss://');
+      }
+    } else if (!redisPassword.trim()) {
+      errors.push('Either REDIS_URL or REDIS_PASSWORD is required in production');
+    } else if (isPlaceholder(redisPassword)) {
+      errors.push('REDIS_PASSWORD must not use a placeholder value');
+    } else if (redisPassword.length < 12) {
       errors.push('REDIS_PASSWORD must be at least 12 characters in production');
     }
 

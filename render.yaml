@@ -1,0 +1,78 @@
+# Render Blueprint for TechFilm Backend API (Free Tier)
+# Docs: https://render.com/docs/blueprint-spec
+# Replace placeholder URLs/secrets in Render Dashboard after importing.
+
+services:
+  - type: web
+    name: techfilm-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 3000
+      - key: ENABLE_SWAGGER
+        value: false
+      - key: TRUST_PROXY
+        value: 1
+      # Use "none" when Frontend/Admin and Backend are on different domains (vercel.app vs onrender.com).
+      # Switch to "lax" (and set COOKIE_DOMAIN=.yourdomain.com) once you attach custom subdomains.
+      - key: COOKIE_SAMESITE
+        value: none
+      - key: CORS_ORIGINS
+        sync: false
+      - key: MONGODB_URI
+        sync: false
+      # Upstash Redis rediss:// URL (or omit and use REDIS_HOST/REDIS_PORT/REDIS_PASSWORD/REDIS_TLS=true)
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: JWT_ACCESS_TOKEN_EXPIRES_IN
+        value: 15m
+      - key: JWT_REFRESH_TOKEN_EXPIRES_IN
+        value: 7d
+      - key: FILM_API_BASE_URL
+        value: https://phimapi.com
+      - key: TMDB_API_KEY
+        sync: false
+      - key: TMDB_BASE_URL
+        value: https://api.themoviedb.org/3
+      - key: TMDB_IMAGE_BASE_URL
+        value: https://image.tmdb.org/t/p/w500
+      - key: THROTTLE_TTL
+        value: 60000
+      - key: THROTTLE_LIMIT
+        value: 100
+      - key: SKIP_STARTUP_SEED
+        value: false
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ADMIN_ROLE
+        value: admin
+      - key: FRONTEND_URL
+        sync: false
+      - key: BACKEND_PUBLIC_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: FACEBOOK_APP_ID
+        sync: false
+      - key: FACEBOOK_APP_SECRET
+        sync: false

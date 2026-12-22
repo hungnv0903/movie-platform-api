@@ -49,11 +49,16 @@ describe('validateEnv', () => {
     expect(validateEnv()).toBe(true);
   });
 
-  it('fails in production when CORS_ORIGINS, JWT_REFRESH_SECRET, or REDIS_PASSWORD are missing', () => {
+  it('fails in production when CORS_ORIGINS, JWT_REFRESH_SECRET, or Redis config are missing', () => {
     setEnv({ ...BASE_ENV, NODE_ENV: 'production' });
     expect(() => validateEnv()).toThrow(/CORS_ORIGINS/);
     expect(() => validateEnv()).toThrow(/JWT_REFRESH_SECRET/);
-    expect(() => validateEnv()).toThrow(/REDIS_PASSWORD/);
+
+    const envNoRedis: Record<string, string> = { ...PROD_ENV };
+    delete envNoRedis.REDIS_PASSWORD;
+    delete envNoRedis.REDIS_URL;
+    setEnv(envNoRedis);
+    expect(() => validateEnv()).toThrow(/REDIS_URL or REDIS_PASSWORD/);
   });
 
   it('fails in production when secrets are weak, reused, or wildcard CORS is used', () => {
@@ -106,6 +111,16 @@ describe('validateEnv', () => {
       FRONTEND_URL: 'https://techfilm.example.com',
       BACKEND_PUBLIC_URL: 'https://api.techfilm.example.com',
     });
+    expect(validateEnv()).toBe(true);
+  });
+
+  it('accepts rediss:// REDIS_URL without REDIS_PASSWORD in production (Upstash)', () => {
+    const envWithUrl: Record<string, string> = {
+      ...PROD_ENV,
+      REDIS_URL: 'rediss://default:secret@example.upstash.io:6379',
+    };
+    delete envWithUrl.REDIS_PASSWORD;
+    setEnv(envWithUrl);
     expect(validateEnv()).toBe(true);
   });
 });
