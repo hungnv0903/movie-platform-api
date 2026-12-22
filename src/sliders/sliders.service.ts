@@ -161,7 +161,7 @@ export class SlidersService {
             movie_ids: nextMovieIds.map((id) => new Types.ObjectId(id)),
           },
         },
-        { upsert: true, new: true, setDefaultsOnInsert: true },
+        { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
       )
       .exec();
 

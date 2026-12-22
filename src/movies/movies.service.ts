@@ -239,7 +239,7 @@ export class MoviesService {
     if (!Types.ObjectId.isValid(id)) {
       throw new BadRequestException('ID phim không hợp lệ');
     }
-    const movie = await this.movieModel.findByIdAndUpdate(id, dto, { new: true }).exec();
+    const movie = await this.movieModel.findByIdAndUpdate(id, dto, { returnDocument: 'after' }).exec();
     if (!movie) throw new NotFoundException(`Phim với ID ${id} không tồn tại`);
     await safeCacheDel(this.cacheManager, `movies:slug:${movie.slug}`);
     await bumpCacheVersion(this.cacheManager, 'movies');
@@ -259,7 +259,7 @@ export class MoviesService {
 
   async incrementView(slug: string) {
     const movie = await this.movieModel
-      .findOneAndUpdate({ slug }, { $inc: { view: 1 } }, { new: true })
+      .findOneAndUpdate({ slug }, { $inc: { view: 1 } }, { returnDocument: 'after' })
       .select('slug view')
       .exec();
     if (!movie) throw new NotFoundException(`Phim với slug ${slug} không tồn tại`);

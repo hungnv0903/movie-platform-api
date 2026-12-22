@@ -44,7 +44,7 @@ export class AvatarsService {
 
   async updateTypeAvatar(id: string, dto: UpdateTypeAvatarDto) {
     const objId = this.toObjectId(id, 'ID loại avatar');
-    const typeAvatar = await this.typeAvatarModel.findByIdAndUpdate(objId, dto, { new: true }).exec();
+    const typeAvatar = await this.typeAvatarModel.findByIdAndUpdate(objId, dto, { returnDocument: 'after' }).exec();
     if (!typeAvatar) {
       throw new NotFoundException('Không tìm thấy loại avatar');
     }
@@ -97,7 +97,7 @@ export class AvatarsService {
     if (dto.type_avatar_id) {
       updateData.type_avatar_id = this.toObjectId(dto.type_avatar_id, 'type_avatar_id') as any;
     }
-    const imgAvatar = await this.imgAvatarModel.findByIdAndUpdate(objId, updateData, { new: true })
+    const imgAvatar = await this.imgAvatarModel.findByIdAndUpdate(objId, updateData, { returnDocument: 'after' })
       .populate('type_avatar_id', 'name')
       .exec();
     if (!imgAvatar) {

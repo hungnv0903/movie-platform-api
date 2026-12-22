@@ -115,7 +115,7 @@ export class ActorsService {
     if (!Types.ObjectId.isValid(id)) {
       throw new BadRequestException('ID diễn viên không hợp lệ');
     }
-    const actor = await this.actorModel.findByIdAndUpdate(id, dto, { new: true }).exec();
+    const actor = await this.actorModel.findByIdAndUpdate(id, dto, { returnDocument: 'after' }).exec();
     if (!actor) {
       throw new NotFoundException('Không tìm thấy diễn viên');
     }

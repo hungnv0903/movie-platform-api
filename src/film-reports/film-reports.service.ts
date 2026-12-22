@@ -88,7 +88,7 @@ export class FilmReportsService {
       throw new BadRequestException('ID báo cáo không hợp lệ');
     }
     const report = await this.filmReportModel
-      .findByIdAndUpdate(id, { status }, { new: true, runValidators: true })
+      .findByIdAndUpdate(id, { status }, { returnDocument: 'after', runValidators: true })
       .exec();
     if (!report) {
       throw new NotFoundException('Không tìm thấy báo cáo');

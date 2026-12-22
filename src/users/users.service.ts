@@ -81,7 +81,7 @@ export class UsersService {
     const user = await this.userModel.findByIdAndUpdate(
       id,
       updateData,
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     ).select('-password').exec();
 
     if (!user) {
@@ -149,7 +149,7 @@ export class UsersService {
     const user = await this.userModel.findByIdAndUpdate(
       userId,
       updateData,
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     ).select('-password').exec();
 
     if (!user) {

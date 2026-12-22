@@ -18,6 +18,7 @@ services:
   mongo-express:
     image: mongo-express:1
     container_name: techfilm_mongo_express_prod
+    profiles: ["tools"]
     restart: unless-stopped
     ports:
       - '127.0.0.1:8081:8081'

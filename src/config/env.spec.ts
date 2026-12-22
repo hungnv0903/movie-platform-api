@@ -79,4 +79,33 @@ describe('validateEnv', () => {
     setEnv(PROD_ENV);
     expect(validateEnv()).toBe(true);
   });
+
+  it('allows omitting ADMIN_* vars when SKIP_STARTUP_SEED=true', () => {
+    const envWithoutAdmin: Record<string, string> = { ...PROD_ENV, SKIP_STARTUP_SEED: 'true' };
+    delete envWithoutAdmin.ADMIN_USERNAME;
+    delete envWithoutAdmin.ADMIN_EMAIL;
+    delete envWithoutAdmin.ADMIN_PASSWORD;
+    delete envWithoutAdmin.ADMIN_ROLE;
+    setEnv(envWithoutAdmin);
+    expect(validateEnv()).toBe(true);
+  });
+
+  it('requires https FRONTEND_URL and BACKEND_PUBLIC_URL in production when OAuth is enabled', () => {
+    setEnv({
+      ...PROD_ENV,
+      GOOGLE_CLIENT_ID: 'google-id',
+      GOOGLE_CLIENT_SECRET: 'google-secret',
+    });
+    expect(() => validateEnv()).toThrow(/FRONTEND_URL/);
+    expect(() => validateEnv()).toThrow(/BACKEND_PUBLIC_URL/);
+
+    setEnv({
+      ...PROD_ENV,
+      GOOGLE_CLIENT_ID: 'google-id',
+      GOOGLE_CLIENT_SECRET: 'google-secret',
+      FRONTEND_URL: 'https://techfilm.example.com',
+      BACKEND_PUBLIC_URL: 'https://api.techfilm.example.com',
+    });
+    expect(validateEnv()).toBe(true);
+  });
 });

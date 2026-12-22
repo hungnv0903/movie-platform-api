@@ -65,7 +65,7 @@ export class RatingsService {
       .findOneAndUpdate(
         { user_id: userObjectId as any, movie_id: movieObjectId as any } as any,
         { $set: updateFields },
-        { new: true, upsert: true, runValidators: true },
+        { returnDocument: 'after', upsert: true, runValidators: true },
       )
       .exec();
 

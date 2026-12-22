@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
@@ -11,9 +12,19 @@ import { validateEnv } from './config/env.js';
 async function bootstrap() {
   validateEnv();
 
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
   const isProd = process.env.NODE_ENV === 'production';
+
+  // Trust reverse proxy headers (Nginx/Caddy/Cloudflare) so ThrottlerGuard tracks real client IP
+  const rawTrustProxy = process.env.TRUST_PROXY?.trim();
+  if (rawTrustProxy === 'false' || rawTrustProxy === '0') {
+    app.set('trust proxy', false);
+  } else if (rawTrustProxy && /^\d+$/.test(rawTrustProxy)) {
+    app.set('trust proxy', Number(rawTrustProxy));
+  } else if (rawTrustProxy === 'true' || isProd) {
+    app.set('trust proxy', 1);
+  }
   const defaultDevOrigins = [
     'http://localhost:3001',
     'http://localhost:3005',
@@ -77,7 +88,7 @@ async function bootstrap() {
   }
 
   const configService = app.get(ConfigService);
-  const port = Number(configService.getOrThrow<string>('PORT'));
+  const port = Number(configService.get<string>('PORT') || 3000);
   await app.listen(port);
   console.log(`Application is running on: http://localhost:${port}`);
   if (enableSwagger) {

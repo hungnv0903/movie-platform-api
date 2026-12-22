@@ -51,7 +51,7 @@ export class WatchHistoryService {
     const result = await this.watchHistoryModel.findOneAndUpdate(
       { user_id: userId as any, movie_id: movieObjectId as any, episode_slug: dto.episode_slug },
       updateData,
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     ).exec();
 
     return result;

@@ -264,7 +264,7 @@ export class CrawlerService {
           const category = await this.categoryModel.findOneAndUpdate(
             { slug: cat.slug },
             { name: cat.name, slug: cat.slug },
-            { upsert: true, new: true },
+            { upsert: true, returnDocument: 'after' },
           );
           catIds.push(category._id);
         }
@@ -274,7 +274,7 @@ export class CrawlerService {
           const country = await this.countryModel.findOneAndUpdate(
             { slug: cnt.slug },
             { name: cnt.name, slug: cnt.slug },
-            { upsert: true, new: true },
+            { upsert: true, returnDocument: 'after' },
           );
           countIds.push(country._id);
         }
@@ -398,7 +398,7 @@ export class CrawlerService {
               await this.categoryModel.findOneAndUpdate(
                 { slug: cat.slug },
                 { name: cat.name, slug: cat.slug, description: cat.description },
-                { upsert: true, new: true },
+                { upsert: true, returnDocument: 'after' },
               );
               return true;
             } catch {
@@ -424,7 +424,7 @@ export class CrawlerService {
               await this.countryModel.findOneAndUpdate(
                 { slug: cnt.slug },
                 { name: cnt.name, slug: cnt.slug, description: cnt.description },
-                { upsert: true, new: true },
+                { upsert: true, returnDocument: 'after' },
               );
               return true;
             } catch {

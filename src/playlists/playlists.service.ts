@@ -65,7 +65,7 @@ export class PlaylistsService {
       updateData.movies = dto.movies.map((m) => this.toObjectId(m, 'movie_id'));
     }
     const playlist = await this.playlistModel
-      .findOneAndUpdate({ _id: playlistId, user_id: userObjId } as any, updateData, { new: true })
+      .findOneAndUpdate({ _id: playlistId, user_id: userObjId } as any, updateData, { returnDocument: 'after' })
       .populate('movies', 'name slug poster_url thumb_url')
       .exec();
     if (!playlist) {
@@ -82,7 +82,7 @@ export class PlaylistsService {
       .findOneAndUpdate(
         { _id: playlistId, user_id: userObjId } as any,
         { $addToSet: { movies: movieObjId } },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .populate('movies', 'name slug poster_url thumb_url')
       .exec();
@@ -100,7 +100,7 @@ export class PlaylistsService {
       .findOneAndUpdate(
         { _id: playlistId, user_id: userObjId } as any,
         { $pull: { movies: movieObjId } },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .populate('movies', 'name slug poster_url thumb_url')
       .exec();

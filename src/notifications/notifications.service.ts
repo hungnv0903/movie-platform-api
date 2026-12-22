@@ -81,7 +81,7 @@ export class NotificationsService {
       .findOneAndUpdate(
         { _id: new Types.ObjectId(id), user_id: new Types.ObjectId(userId) },
         { $set: { is_read: true } },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .exec();
     if (!item) {

@@ -30,7 +30,7 @@ describe('RatingsService', () => {
     expect(ratingModel.findOneAndUpdate).toHaveBeenCalledWith(
       expect.any(Object),
       { $set: { score: 9, content: 'Great movie!' } },
-      { new: true, upsert: true, runValidators: true },
+      { returnDocument: 'after', upsert: true, runValidators: true },
     );
     expect(result).toEqual(savedDoc);
   });
@@ -46,7 +46,7 @@ describe('RatingsService', () => {
     expect(ratingModel.findOneAndUpdate).toHaveBeenCalledWith(
       expect.any(Object),
       { $set: { score: 8 } },
-      { new: true, upsert: true, runValidators: true },
+      { returnDocument: 'after', upsert: true, runValidators: true },
     );
   });
 });

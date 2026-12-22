@@ -45,7 +45,7 @@ export class CountriesService {
     if (!Types.ObjectId.isValid(id)) {
       throw new BadRequestException('ID quốc gia không hợp lệ');
     }
-    const item = await this.countryModel.findByIdAndUpdate(id, dto, { new: true }).exec();
+    const item = await this.countryModel.findByIdAndUpdate(id, dto, { returnDocument: 'after' }).exec();
     if (!item) throw new NotFoundException(`Quốc gia với ID ${id} không tồn tại`);
     await safeCacheDel(this.cacheManager, COUNTRIES_CACHE_KEY);
     return item;

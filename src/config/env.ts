@@ -15,6 +15,9 @@ const REQUIRED_ENV_VARS = [
   'TMDB_API_KEY',
   'TMDB_BASE_URL',
   'TMDB_IMAGE_BASE_URL',
+];
+
+const SEED_ADMIN_ENV_VARS = [
   'ADMIN_USERNAME',
   'ADMIN_EMAIL',
   'ADMIN_PASSWORD',
@@ -34,9 +37,12 @@ function isPlaceholder(value: string): boolean {
 
 export function validateEnv() {
   const isProd = process.env.NODE_ENV === 'production';
-  const required = isProd
-    ? [...REQUIRED_ENV_VARS, ...PROD_REQUIRED_ENV_VARS]
-    : REQUIRED_ENV_VARS;
+  const skipStartupSeed = process.env.SKIP_STARTUP_SEED === 'true';
+  const required = [
+    ...REQUIRED_ENV_VARS,
+    ...(skipStartupSeed ? [] : SEED_ADMIN_ENV_VARS),
+    ...(isProd ? PROD_REQUIRED_ENV_VARS : []),
+  ];
 
   const missing = required.filter((name) => !process.env[name]?.trim());
   if (missing.length > 0) {
@@ -76,6 +82,22 @@ export function validateEnv() {
       .filter(Boolean);
     if (origins.length === 0 || origins.includes('*')) {
       errors.push('CORS_ORIGINS must list explicit allowed origins (no wildcard "*")');
+    }
+
+    const oauthEnabled = Boolean(
+      (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) ||
+        (process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET) ||
+        (process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET),
+    );
+    if (oauthEnabled) {
+      for (const urlVar of ['FRONTEND_URL', 'BACKEND_PUBLIC_URL'] as const) {
+        const val = (process.env[urlVar] ?? '').trim();
+        if (!val || isPlaceholder(val)) {
+          errors.push(`${urlVar} is required when OAuth is enabled in production`);
+        } else if (!val.startsWith('https://')) {
+          errors.push(`${urlVar} must use https:// in production when OAuth is enabled`);
+        }
+      }
     }
 
     if (errors.length > 0) {
