@@ -84,12 +84,19 @@ export class MoviesController {
   }
 
   @Get('stats/views')
-  @ApiOperation({ summary: 'Thống kê tổng lượt xem theo hôm nay, 7, 28, 30 ngày gần nhất (Admin)' })
+  @ApiOperation({ summary: 'Thống kê lượt xem theo khoảng thời gian (24h, 7d, 28d, 90d, 180d, 365d hoặc tùy chỉnh from/to) (Admin)' })
+  @ApiQuery({ name: 'range', required: false, type: String, description: '24h | 7d | 28d | 90d | 180d | 365d' })
+  @ApiQuery({ name: 'from', required: false, type: String, description: 'Ngày bắt đầu (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'to', required: false, type: String, description: 'Ngày kết thúc (YYYY-MM-DD)' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
   @Permissions('movie:update')
-  getViewStats() {
-    return this.moviesService.getViewStats();
+  getViewStats(
+    @Query('range') range?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.moviesService.getViewStats({ range, from, to });
   }
 
   @Get('id/:id')

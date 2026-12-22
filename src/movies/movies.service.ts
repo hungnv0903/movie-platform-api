@@ -57,14 +57,56 @@ export function shiftDateKey(dateKey: string, deltaDays: number): string {
   return `${yy}-${mm}-${dd}`;
 }
 
+export type ViewStatsRange = '24h' | '7d' | '28d' | '90d' | '180d' | '365d' | 'custom';
+
+export interface ViewStatsPoint {
+  date: string;
+  label: string;
+  views: number;
+}
+
 export interface MovieViewStatsResult {
+  range: ViewStatsRange;
+  from: string;
+  to: string;
+  granularity: 'day' | 'week' | 'month';
+  dayCount: number;
+  total: number;
+  average: number;
+  peak: ViewStatsPoint | null;
+  series: ViewStatsPoint[];
   today: number;
+  yesterday: number;
   last7Days: number;
   last28Days: number;
   last30Days: number;
   totalAllTime: number;
   trackingSince: string | null;
-  daily: Array<{ date: string; label: string; views: number }>;
+  daily: ViewStatsPoint[];
+}
+
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_CUSTOM_RANGE_DAYS = 730;
+const RANGE_DAYS_MAP: Record<Exclude<ViewStatsRange, 'custom'>, number> = {
+  '24h': 1,
+  '7d': 7,
+  '28d': 28,
+  '90d': 90,
+  '180d': 180,
+  '365d': 365,
+};
+
+function diffDaysInclusive(fromKey: string, toKey: string): number {
+  const [fy, fm, fd] = fromKey.split('-').map(Number);
+  const [ty, tm, td] = toKey.split('-').map(Number);
+  const fromMs = Date.UTC(fy, fm - 1, fd);
+  const toMs = Date.UTC(ty, tm - 1, td);
+  return Math.floor((toMs - fromMs) / 86400000) + 1;
+}
+
+function formatDayMonth(dateKey: string): string {
+  const [, mm, dd] = dateKey.split('-');
+  return `${dd}/${mm}`;
 }
 
 @Injectable()
@@ -314,17 +356,47 @@ export class MoviesService {
     return { slug: movie.slug, view: movie.view };
   }
 
-  async getViewStats(): Promise<MovieViewStatsResult> {
-    const cacheKey = 'movies:stats:views';
+  async getViewStats(options: { range?: string; from?: string; to?: string } = {}): Promise<MovieViewStatsResult> {
+    const todayKey = formatDateKeyVN(new Date());
+    const yesterdayKey = shiftDateKey(todayKey, -1);
+
+    let activeRange: ViewStatsRange = '7d';
+    let fromKey = shiftDateKey(todayKey, -6);
+    let toKey = todayKey;
+
+    if (options.from || options.to) {
+      if (!options.from || !options.to || !DATE_KEY_RE.test(options.from) || !DATE_KEY_RE.test(options.to)) {
+        throw new BadRequestException('Định dạng ngày không hợp lệ (yêu cầu YYYY-MM-DD)');
+      }
+      if (options.from > options.to) {
+        throw new BadRequestException('Ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc');
+      }
+      const span = diffDaysInclusive(options.from, options.to);
+      if (span > MAX_CUSTOM_RANGE_DAYS) {
+        throw new BadRequestException(`Khoảng thời gian tối đa là ${MAX_CUSTOM_RANGE_DAYS} ngày`);
+      }
+      activeRange = 'custom';
+      fromKey = options.from;
+      toKey = options.to;
+    } else if (options.range && options.range in RANGE_DAYS_MAP) {
+      activeRange = options.range as Exclude<ViewStatsRange, 'custom'>;
+      const days = RANGE_DAYS_MAP[activeRange];
+      // For 24h simple mode, fetch yesterday + today so LineChart can compare both
+      fromKey = activeRange === '24h' ? yesterdayKey : shiftDateKey(todayKey, -(days - 1));
+      toKey = todayKey;
+    }
+
+    const cacheKey = `movies:stats:views:${activeRange}:${fromKey}:${toKey}`;
     const cached = await safeCacheGet<MovieViewStatsResult>(this.cacheManager, cacheKey);
     if (cached) {
       return cached;
     }
 
-    const todayKey = formatDateKeyVN(new Date());
     const start30Key = shiftDateKey(todayKey, -29);
     const start28Key = shiftDateKey(todayKey, -27);
     const start7Key = shiftDateKey(todayKey, -6);
+    const queryStart = fromKey < start30Key ? fromKey : start30Key;
+    const queryEnd = toKey > todayKey ? toKey : todayKey;
 
     const [totalAgg, dailyDocs, earliestDoc] = await Promise.all([
       this.movieModel
@@ -334,7 +406,7 @@ export class MoviesService {
         .exec(),
       this.dailyViewStatModel
         ? this.dailyViewStatModel
-            .find({ date: { $gte: start30Key, $lte: todayKey } })
+            .find({ date: { $gte: queryStart, $lte: queryEnd } })
             .select('date views')
             .lean()
             .exec()
@@ -354,7 +426,8 @@ export class MoviesService {
       viewMap.set(doc.date, Number(doc.views) || 0);
     }
 
-    const daily: Array<{ date: string; label: string; views: number }> = [];
+    // Last 30 days baseline metrics
+    const daily: ViewStatsPoint[] = [];
     let last7Days = 0;
     let last28Days = 0;
     let last30Days = 0;
@@ -362,15 +435,76 @@ export class MoviesService {
     for (let i = -29; i <= 0; i++) {
       const dateKey = shiftDateKey(todayKey, i);
       const views = viewMap.get(dateKey) ?? 0;
-      const [, mm, dd] = dateKey.split('-');
-      daily.push({ date: dateKey, label: `${dd}/${mm}`, views });
+      daily.push({ date: dateKey, label: formatDayMonth(dateKey), views });
       last30Days += views;
       if (dateKey >= start28Key) last28Days += views;
       if (dateKey >= start7Key) last7Days += views;
     }
 
+    // Selected range points (zero-filled)
+    const spanDays = diffDaysInclusive(fromKey, toKey);
+    const rawPoints: ViewStatsPoint[] = [];
+    let total = 0;
+    for (let i = 0; i < spanDays; i++) {
+      const dateKey = shiftDateKey(fromKey, i);
+      const views = viewMap.get(dateKey) ?? 0;
+      rawPoints.push({ date: dateKey, label: formatDayMonth(dateKey), views });
+      if (activeRange !== '24h' || dateKey === todayKey) {
+        total += views;
+      }
+    }
+
+    const effectiveDayCount = activeRange === '24h' ? 1 : spanDays;
+    let granularity: 'day' | 'week' | 'month' = 'day';
+    let series: ViewStatsPoint[] = rawPoints;
+
+    if (activeRange === '24h') {
+      series = [
+        { date: yesterdayKey, label: `Hôm qua (${formatDayMonth(yesterdayKey)})`, views: viewMap.get(yesterdayKey) ?? 0 },
+        { date: todayKey, label: `Hôm nay (${formatDayMonth(todayKey)})`, views: viewMap.get(todayKey) ?? 0 },
+      ];
+    } else if (spanDays > 210) {
+      granularity = 'month';
+      const bucket = new Map<string, number>();
+      for (const p of rawPoints) {
+        const monthKey = p.date.slice(0, 7);
+        bucket.set(monthKey, (bucket.get(monthKey) ?? 0) + p.views);
+      }
+      series = Array.from(bucket.entries()).map(([monthKey, views]) => {
+        const [yy, mm] = monthKey.split('-');
+        return { date: `${monthKey}-01`, label: `T${Number(mm)}/${yy}`, views };
+      });
+    } else if (spanDays > 95) {
+      granularity = 'week';
+      series = [];
+      for (let i = 0; i < rawPoints.length; i += 7) {
+        const chunk = rawPoints.slice(i, i + 7);
+        const weekViews = chunk.reduce((sum, p) => sum + p.views, 0);
+        const first = chunk[0];
+        series.push({ date: first.date, label: first.label, views: weekViews });
+      }
+    }
+
+    const peakSource = activeRange === '24h' ? [series[1]] : series;
+    let peak: ViewStatsPoint | null = null;
+    for (const pt of peakSource) {
+      if (!peak || pt.views > peak.views) {
+        peak = pt;
+      }
+    }
+
     const result: MovieViewStatsResult = {
+      range: activeRange,
+      from: activeRange === '24h' ? todayKey : fromKey,
+      to: toKey,
+      granularity,
+      dayCount: effectiveDayCount,
+      total,
+      average: Math.round((total / Math.max(1, effectiveDayCount)) * 10) / 10,
+      peak,
+      series,
       today: viewMap.get(todayKey) ?? 0,
+      yesterday: viewMap.get(yesterdayKey) ?? 0,
       last7Days,
       last28Days,
       last30Days,

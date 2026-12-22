@@ -165,6 +165,7 @@ describe('MoviesService', () => {
     );
 
     const stats = await svc.getViewStats();
+    expect(stats.range).toBe('7d');
     expect(stats.today).toBe(10);
     expect(stats.last7Days).toBe(30);
     expect(stats.last28Days).toBe(60);
@@ -172,5 +173,61 @@ describe('MoviesService', () => {
     expect(stats.totalAllTime).toBe(500);
     expect(stats.trackingSince).toBe('2026-11-24');
     expect(stats.daily).toHaveLength(30);
+    expect(stats.total).toBe(30);
+    expect(stats.granularity).toBe('day');
+    expect(stats.peak?.views).toBe(20);
+  });
+
+  it('supports 24h simple comparison and custom date range validation', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-22T20:00:00Z')); // todayKey = 2026-12-23
+    const todayKey = formatDateKeyVN(new Date());
+    const yesterdayKey = shiftDateKey(todayKey, -1);
+
+    movieModel.aggregate = vi.fn().mockReturnValue({
+      exec: vi.fn().mockResolvedValue([{ total: 100 }]),
+    });
+    const dailyViewStatModel: any = {
+      find: vi.fn().mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          lean: vi.fn().mockReturnValue({
+            exec: vi.fn().mockResolvedValue([
+              { date: yesterdayKey, views: 12 },
+              { date: todayKey, views: 18 },
+            ]),
+          }),
+        }),
+      }),
+      findOne: vi.fn().mockReturnValue({
+        sort: vi.fn().mockReturnValue({
+          select: vi.fn().mockReturnValue({
+            lean: vi.fn().mockReturnValue({
+              exec: vi.fn().mockResolvedValue({ date: yesterdayKey }),
+            }),
+          }),
+        }),
+      }),
+    };
+    const svc = new MoviesService(
+      movieModel,
+      categoryModel,
+      countryModel,
+      cacheManager,
+      undefined,
+      dailyViewStatModel,
+    );
+
+    const res24h = await svc.getViewStats({ range: '24h' });
+    expect(res24h.range).toBe('24h');
+    expect(res24h.total).toBe(18);
+    expect(res24h.yesterday).toBe(12);
+    expect(res24h.series).toHaveLength(2);
+
+    await expect(
+      svc.getViewStats({ from: '2026-12-25', to: '2026-12-20' }),
+    ).rejects.toThrow('Ngày bắt đầu');
+    await expect(
+      svc.getViewStats({ from: '2024-01-01', to: '2026-12-23' }),
+    ).rejects.toThrow('tối đa');
   });
 });
