@@ -6,6 +6,7 @@ import { Model, Types } from 'mongoose';
 import { Movie } from '../schemas/movie.schema.js';
 import { Category } from '../schemas/category.schema.js';
 import { Country } from '../schemas/country.schema.js';
+import { DailyViewStat } from '../schemas/daily-view-stat.schema.js';
 import { CreateMovieDto } from './dto/create-movie.dto.js';
 import { UpdateMovieDto } from './dto/update-movie.dto.js';
 import { TmdbService } from '../tmdb/tmdb.service.js';
@@ -36,6 +37,36 @@ export interface MovieFilterOptions {
 const MOVIES_CACHE_TTL_SECONDS = 60;
 const ALLOWED_SORT_FIELDS = new Set(['year', 'createdAt', 'updatedAt', 'view', 'name']);
 
+const VN_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+export function formatDateKeyVN(date: Date = new Date()): string {
+  return VN_DATE_FORMATTER.format(date); // YYYY-MM-DD
+}
+
+export function shiftDateKey(dateKey: string, deltaDays: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+export interface MovieViewStatsResult {
+  today: number;
+  last7Days: number;
+  last28Days: number;
+  last30Days: number;
+  totalAllTime: number;
+  trackingSince: string | null;
+  daily: Array<{ date: string; label: string; views: number }>;
+}
+
 @Injectable()
 export class MoviesService {
   constructor(
@@ -44,6 +75,7 @@ export class MoviesService {
     @InjectModel(Country.name) private countryModel: Model<Country>,
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
     @Optional() private readonly tmdbService?: TmdbService,
+    @Optional() @InjectModel(DailyViewStat.name) private dailyViewStatModel?: Model<DailyViewStat>,
   ) {}
 
   async findAll(options: MovieFilterOptions = {}) {
@@ -263,7 +295,92 @@ export class MoviesService {
       .select('slug view')
       .exec();
     if (!movie) throw new NotFoundException(`Phim với slug ${slug} không tồn tại`);
+
+    if (this.dailyViewStatModel) {
+      const todayKey = formatDateKeyVN(new Date());
+      try {
+        await this.dailyViewStatModel
+          .findOneAndUpdate(
+            { date: todayKey },
+            { $inc: { views: 1 } },
+            { upsert: true },
+          )
+          .exec();
+      } catch {
+        // Non-blocking: do not fail the movie view increment if daily stat logging fails
+      }
+    }
+
     return { slug: movie.slug, view: movie.view };
+  }
+
+  async getViewStats(): Promise<MovieViewStatsResult> {
+    const cacheKey = 'movies:stats:views';
+    const cached = await safeCacheGet<MovieViewStatsResult>(this.cacheManager, cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    const todayKey = formatDateKeyVN(new Date());
+    const start30Key = shiftDateKey(todayKey, -29);
+    const start28Key = shiftDateKey(todayKey, -27);
+    const start7Key = shiftDateKey(todayKey, -6);
+
+    const [totalAgg, dailyDocs, earliestDoc] = await Promise.all([
+      this.movieModel
+        .aggregate<{ total: number }>([
+          { $group: { _id: null, total: { $sum: { $ifNull: ['$view', 0] } } } },
+        ])
+        .exec(),
+      this.dailyViewStatModel
+        ? this.dailyViewStatModel
+            .find({ date: { $gte: start30Key, $lte: todayKey } })
+            .select('date views')
+            .lean()
+            .exec()
+        : Promise.resolve([] as Array<{ date: string; views: number }>),
+      this.dailyViewStatModel
+        ? this.dailyViewStatModel
+            .findOne()
+            .sort({ date: 1 })
+            .select('date')
+            .lean()
+            .exec()
+        : Promise.resolve(null),
+    ]);
+
+    const viewMap = new Map<string, number>();
+    for (const doc of dailyDocs) {
+      viewMap.set(doc.date, Number(doc.views) || 0);
+    }
+
+    const daily: Array<{ date: string; label: string; views: number }> = [];
+    let last7Days = 0;
+    let last28Days = 0;
+    let last30Days = 0;
+
+    for (let i = -29; i <= 0; i++) {
+      const dateKey = shiftDateKey(todayKey, i);
+      const views = viewMap.get(dateKey) ?? 0;
+      const [, mm, dd] = dateKey.split('-');
+      daily.push({ date: dateKey, label: `${dd}/${mm}`, views });
+      last30Days += views;
+      if (dateKey >= start28Key) last28Days += views;
+      if (dateKey >= start7Key) last7Days += views;
+    }
+
+    const result: MovieViewStatsResult = {
+      today: viewMap.get(todayKey) ?? 0,
+      last7Days,
+      last28Days,
+      last30Days,
+      totalAllTime: totalAgg[0]?.total ?? 0,
+      trackingSince: earliestDoc?.date ?? null,
+      daily,
+    };
+
+    await safeCacheSet(this.cacheManager, cacheKey, result, MOVIES_CACHE_TTL_SECONDS);
+    return result;
   }
 
   async search(keyword: string, page: number = 1, limit: number = 20) {

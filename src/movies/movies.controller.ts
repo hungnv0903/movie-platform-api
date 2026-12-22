@@ -83,6 +83,15 @@ export class MoviesController {
     return this.moviesService.getMovieYears();
   }
 
+  @Get('stats/views')
+  @ApiOperation({ summary: 'Thống kê tổng lượt xem theo hôm nay, 7, 28, 30 ngày gần nhất (Admin)' })
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('movie:update')
+  getViewStats() {
+    return this.moviesService.getViewStats();
+  }
+
   @Get('id/:id')
   @ApiOperation({ summary: 'Lấy chi tiết 1 bộ phim theo ID' })
   @ApiParam({ name: 'id', required: true, description: 'ID của phim' })
