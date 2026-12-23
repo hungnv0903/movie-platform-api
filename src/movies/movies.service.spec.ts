@@ -97,17 +97,22 @@ describe('MoviesService', () => {
     expect(chain.limit).toHaveBeenCalledWith(100);
   });
 
-  it('increments daily_view_stats bucket on incrementView', async () => {
+  it('increments daily_view_stats and daily_movie_view_stats buckets on incrementView', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-22T20:00:00Z')); // 2026-12-23 03:00 Asia/Ho_Chi_Minh
 
-    const movieExec = vi.fn().mockResolvedValue({ slug: 'test-phim', view: 5 });
+    const movieId = '507f1f77bcf86cd799439099';
+    const movieExec = vi.fn().mockResolvedValue({ _id: movieId, slug: 'test-phim', view: 5 });
     movieModel.findOneAndUpdate = vi.fn().mockReturnValue({
       select: vi.fn().mockReturnValue({ exec: movieExec }),
     });
     const dailyExec = vi.fn().mockResolvedValue({});
     const dailyViewStatModel: any = {
       findOneAndUpdate: vi.fn().mockReturnValue({ exec: dailyExec }),
+    };
+    const dailyMovieExec = vi.fn().mockResolvedValue({});
+    const dailyMovieViewStatModel: any = {
+      findOneAndUpdate: vi.fn().mockReturnValue({ exec: dailyMovieExec }),
     };
     const svc = new MoviesService(
       movieModel,
@@ -116,12 +121,18 @@ describe('MoviesService', () => {
       cacheManager,
       undefined,
       dailyViewStatModel,
+      dailyMovieViewStatModel,
     );
 
     const res = await svc.incrementView('test-phim');
     expect(res).toEqual({ slug: 'test-phim', view: 5 });
     expect(dailyViewStatModel.findOneAndUpdate).toHaveBeenCalledWith(
       { date: '2026-12-23' },
+      { $inc: { views: 1 } },
+      { upsert: true },
+    );
+    expect(dailyMovieViewStatModel.findOneAndUpdate).toHaveBeenCalledWith(
+      { date: '2026-12-23', movie_id: movieId },
       { $inc: { views: 1 } },
       { upsert: true },
     );
@@ -227,6 +238,7 @@ describe('MoviesService', () => {
     expect(res24h.total).toBe(18);
     expect(res24h.yesterday).toBe(12);
     expect(res24h.series).toHaveLength(2);
+    expect(res24h.topMovies).toEqual([]);
 
     await expect(
       svc.getViewStats({ from: '2026-12-25', to: '2026-12-20' }),
@@ -234,6 +246,70 @@ describe('MoviesService', () => {
     await expect(
       svc.getViewStats({ from: '2024-01-01', to: '2026-12-23' }),
     ).rejects.toThrow('tối đa');
+  });
+
+  it('aggregates topMovies for the selected period (24h uses today only)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-22T20:00:00Z')); // todayKey = 2026-12-23
+
+    const mockTop = [
+      { _id: 'm1', name: 'Phim Hot 1', slug: 'phim-hot-1', views: 14, totalViews: 120 },
+    ];
+    movieModel.aggregate = vi.fn().mockReturnValue({
+      exec: vi.fn().mockResolvedValue([{ total: 120 }]),
+    });
+    const dailyViewStatModel: any = {
+      find: vi.fn().mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          lean: vi.fn().mockReturnValue({ exec: vi.fn().mockResolvedValue([]) }),
+        }),
+      }),
+      findOne: vi.fn().mockReturnValue({
+        sort: vi.fn().mockReturnValue({
+          select: vi.fn().mockReturnValue({
+            lean: vi.fn().mockReturnValue({ exec: vi.fn().mockResolvedValue({ date: '2026-12-23' }) }),
+          }),
+        }),
+      }),
+    };
+    const dailyMovieViewStatModel: any = {
+      aggregate: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue(mockTop),
+      }),
+      findOne: vi.fn().mockReturnValue({
+        sort: vi.fn().mockReturnValue({
+          select: vi.fn().mockReturnValue({
+            lean: vi.fn().mockReturnValue({ exec: vi.fn().mockResolvedValue({ date: '2026-12-23' }) }),
+          }),
+        }),
+      }),
+    };
+    const svc = new MoviesService(
+      movieModel,
+      categoryModel,
+      countryModel,
+      cacheManager,
+      undefined,
+      dailyViewStatModel,
+      dailyMovieViewStatModel,
+    );
+
+    const res24h = await svc.getViewStats({ range: '24h' });
+    expect(res24h.topMovies).toEqual(mockTop);
+    expect(res24h.topMoviesTrackingSince).toBe('2026-12-23');
+    expect(dailyMovieViewStatModel.aggregate).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        { $match: { date: { $gte: '2026-12-23', $lte: '2026-12-23' } } },
+      ]),
+    );
+
+    const res7d = await svc.getViewStats({ range: '7d' });
+    expect(res7d.topMovies).toEqual(mockTop);
+    expect(dailyMovieViewStatModel.aggregate).toHaveBeenLastCalledWith(
+      expect.arrayContaining([
+        { $match: { date: { $gte: '2026-12-17', $lte: '2026-12-23' } } },
+      ]),
+    );
   });
 
   it('validates external stream URLs against SSRF targets', () => {

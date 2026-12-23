@@ -6,6 +6,7 @@ import { Movie, MovieSchema } from '../schemas/movie.schema.js';
 import { Category, CategorySchema } from '../schemas/category.schema.js';
 import { Country, CountrySchema } from '../schemas/country.schema.js';
 import { DailyViewStat, DailyViewStatSchema } from '../schemas/daily-view-stat.schema.js';
+import { DailyMovieViewStat, DailyMovieViewStatSchema } from '../schemas/daily-movie-view-stat.schema.js';
 import { TmdbModule } from '../tmdb/tmdb.module.js';
 
 @Module({
@@ -15,6 +16,7 @@ import { TmdbModule } from '../tmdb/tmdb.module.js';
       { name: Category.name, schema: CategorySchema },
       { name: Country.name, schema: CountrySchema },
       { name: DailyViewStat.name, schema: DailyViewStatSchema },
+      { name: DailyMovieViewStat.name, schema: DailyMovieViewStatSchema },
     ]),
     TmdbModule,
   ],

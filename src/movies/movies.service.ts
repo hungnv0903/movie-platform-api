@@ -7,6 +7,7 @@ import { Movie } from '../schemas/movie.schema.js';
 import { Category } from '../schemas/category.schema.js';
 import { Country } from '../schemas/country.schema.js';
 import { DailyViewStat } from '../schemas/daily-view-stat.schema.js';
+import { DailyMovieViewStat } from '../schemas/daily-movie-view-stat.schema.js';
 import { CreateMovieDto } from './dto/create-movie.dto.js';
 import { UpdateMovieDto } from './dto/update-movie.dto.js';
 import { TmdbService } from '../tmdb/tmdb.service.js';
@@ -65,6 +66,20 @@ export interface ViewStatsPoint {
   views: number;
 }
 
+export interface TopViewedMovieItem {
+  _id: string;
+  name: string;
+  slug: string;
+  origin_name?: string;
+  thumb_url?: string;
+  poster_url?: string;
+  year?: number;
+  quality?: string;
+  type?: string;
+  views: number;
+  totalViews: number;
+}
+
 export interface MovieViewStatsResult {
   range: ViewStatsRange;
   from: string;
@@ -83,6 +98,8 @@ export interface MovieViewStatsResult {
   totalAllTime: number;
   trackingSince: string | null;
   daily: ViewStatsPoint[];
+  topMovies: TopViewedMovieItem[];
+  topMoviesTrackingSince: string | null;
 }
 
 const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -180,6 +197,7 @@ export class MoviesService {
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
     @Optional() private readonly tmdbService?: TmdbService,
     @Optional() @InjectModel(DailyViewStat.name) private dailyViewStatModel?: Model<DailyViewStat>,
+    @Optional() @InjectModel(DailyMovieViewStat.name) private dailyMovieViewStatModel?: Model<DailyMovieViewStat>,
   ) {}
 
   async findAll(options: MovieFilterOptions = {}) {
@@ -396,12 +414,12 @@ export class MoviesService {
   async incrementView(slug: string) {
     const movie = await this.movieModel
       .findOneAndUpdate({ slug }, { $inc: { view: 1 } }, { returnDocument: 'after' })
-      .select('slug view')
+      .select('_id slug view')
       .exec();
     if (!movie) throw new NotFoundException(`Phim với slug ${slug} không tồn tại`);
 
+    const todayKey = formatDateKeyVN(new Date());
     if (this.dailyViewStatModel) {
-      const todayKey = formatDateKeyVN(new Date());
       try {
         await this.dailyViewStatModel
           .findOneAndUpdate(
@@ -412,6 +430,20 @@ export class MoviesService {
           .exec();
       } catch {
         // Non-blocking: do not fail the movie view increment if daily stat logging fails
+      }
+    }
+
+    if (this.dailyMovieViewStatModel && movie._id) {
+      try {
+        await this.dailyMovieViewStatModel
+          .findOneAndUpdate(
+            { date: todayKey, movie_id: movie._id },
+            { $inc: { views: 1 } },
+            { upsert: true },
+          )
+          .exec();
+      } catch {
+        // Non-blocking: do not fail the movie view increment if per-movie daily logging fails
       }
     }
 
@@ -448,7 +480,7 @@ export class MoviesService {
       toKey = todayKey;
     }
 
-    const cacheKey = `movies:stats:views:${activeRange}:${fromKey}:${toKey}`;
+    const cacheKey = `movies:stats:views:v2:${activeRange}:${fromKey}:${toKey}`;
     const cached = await safeCacheGet<MovieViewStatsResult>(this.cacheManager, cacheKey);
     if (cached) {
       return cached;
@@ -459,8 +491,10 @@ export class MoviesService {
     const start7Key = shiftDateKey(todayKey, -6);
     const queryStart = fromKey < start30Key ? fromKey : start30Key;
     const queryEnd = toKey > todayKey ? toKey : todayKey;
+    const topFromKey = activeRange === '24h' ? todayKey : fromKey;
+    const topToKey = toKey;
 
-    const [totalAgg, dailyDocs, earliestDoc] = await Promise.all([
+    const [totalAgg, dailyDocs, earliestDoc, topMovieAgg, earliestMovieDoc] = await Promise.all([
       this.movieModel
         .aggregate<{ total: number }>([
           { $group: { _id: null, total: { $sum: { $ifNull: ['$view', 0] } } } },
@@ -475,6 +509,48 @@ export class MoviesService {
         : Promise.resolve([] as Array<{ date: string; views: number }>),
       this.dailyViewStatModel
         ? this.dailyViewStatModel
+            .findOne()
+            .sort({ date: 1 })
+            .select('date')
+            .lean()
+            .exec()
+        : Promise.resolve(null),
+      this.dailyMovieViewStatModel
+        ? this.dailyMovieViewStatModel
+            .aggregate<TopViewedMovieItem>([
+              { $match: { date: { $gte: topFromKey, $lte: topToKey } } },
+              { $group: { _id: '$movie_id', views: { $sum: '$views' } } },
+              { $sort: { views: -1 } },
+              { $limit: 10 },
+              {
+                $lookup: {
+                  from: 'movies',
+                  localField: '_id',
+                  foreignField: '_id',
+                  as: 'movie',
+                },
+              },
+              { $unwind: '$movie' },
+              {
+                $project: {
+                  _id: { $toString: '$_id' },
+                  name: '$movie.name',
+                  slug: '$movie.slug',
+                  origin_name: '$movie.origin_name',
+                  thumb_url: '$movie.thumb_url',
+                  poster_url: '$movie.poster_url',
+                  year: '$movie.year',
+                  quality: '$movie.quality',
+                  type: '$movie.type',
+                  views: 1,
+                  totalViews: { $ifNull: ['$movie.view', 0] },
+                },
+              },
+            ])
+            .exec()
+        : Promise.resolve([] as TopViewedMovieItem[]),
+      this.dailyMovieViewStatModel
+        ? this.dailyMovieViewStatModel
             .findOne()
             .sort({ date: 1 })
             .select('date')
@@ -573,6 +649,8 @@ export class MoviesService {
       totalAllTime: totalAgg[0]?.total ?? 0,
       trackingSince: earliestDoc?.date ?? null,
       daily,
+      topMovies: topMovieAgg,
+      topMoviesTrackingSince: earliestMovieDoc?.date ?? null,
     };
 
     await safeCacheSet(this.cacheManager, cacheKey, result, MOVIES_CACHE_TTL_SECONDS);
