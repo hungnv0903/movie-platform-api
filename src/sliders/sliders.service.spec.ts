@@ -157,4 +157,106 @@ describe('SlidersService', () => {
     expect(tmdbService.searchMovieBackdrop).toHaveBeenCalledTimes(1);
     expect(findByIdAndUpdate).toHaveBeenCalledTimes(1);
   });
+
+  it('reuses stored latest snapshot while within refresh_interval_hours (48h)', async () => {
+    const idA = new Types.ObjectId();
+    const idB = new Types.ObjectId();
+    const recentRefresh = new Date(Date.now() - 12 * 3600_000); // 12h ago < 48h
+    const findOneAndUpdate = vi.fn();
+    const sliderModel = {
+      findOne: vi.fn().mockReturnValue(
+        makeQuery({
+          mode: 'latest',
+          limit: 6,
+          refresh_interval_hours: 48,
+          last_refreshed_at: recentRefresh,
+          snapshot_movie_ids: [idB, idA],
+        }),
+      ),
+      findOneAndUpdate,
+    };
+    const movieModel = {
+      find: vi.fn().mockReturnValue(
+        makeQuery([
+          { _id: idA, name: 'Snap A', is_public: true },
+          { _id: idB, name: 'Snap B', is_public: true },
+        ]),
+      ),
+    };
+
+    const service = new SlidersService(sliderModel as never, movieModel as never);
+    const res = await service.getHomeSlider();
+
+    expect(res.refresh_interval_hours).toBe(48);
+    expect(res.movies.map((m) => (m as { name: string }).name)).toEqual(['Snap B', 'Snap A']);
+    expect(res.next_refresh_at).toBeTruthy();
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refreshes and persists snapshot when last_refreshed_at exceeded 48h', async () => {
+    const oldId = new Types.ObjectId();
+    const freshMovie = { _id: new Types.ObjectId(), name: 'Fresh Movie', is_public: true };
+    const staleRefresh = new Date(Date.now() - 50 * 3600_000); // 50h ago > 48h
+    const findOneAndUpdate = vi.fn().mockReturnValue({ exec: vi.fn().mockResolvedValue({}) });
+    const sliderModel = {
+      findOne: vi.fn().mockReturnValue(
+        makeQuery({
+          mode: 'latest',
+          limit: 6,
+          refresh_interval_hours: 48,
+          last_refreshed_at: staleRefresh,
+          snapshot_movie_ids: [oldId],
+        }),
+      ),
+      findOneAndUpdate,
+    };
+    const movieModel = {
+      find: vi.fn().mockReturnValue(makeQuery([freshMovie])),
+    };
+
+    const service = new SlidersService(sliderModel as never, movieModel as never);
+    const res = await service.getHomeSlider();
+
+    expect(res.movies).toEqual([freshMovie]);
+    expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      { key: 'home' },
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          snapshot_movie_ids: [freshMovie._id],
+        }),
+      }),
+      expect.any(Object),
+    );
+  });
+
+  it('supports manual refreshLatestSnapshot for admin', async () => {
+    const freshMovie = { _id: new Types.ObjectId(), name: 'Now Fresh', is_public: true };
+    const findOneAndUpdate = vi.fn().mockReturnValue({ exec: vi.fn().mockResolvedValue({}) });
+    const sliderModel = {
+      findOne: vi
+        .fn()
+        .mockReturnValueOnce(makeQuery({ mode: 'latest', limit: 6, refresh_interval_hours: 48 }))
+        .mockReturnValueOnce(
+          makeQuery({
+            mode: 'latest',
+            limit: 6,
+            refresh_interval_hours: 48,
+            last_refreshed_at: new Date(),
+            snapshot_movie_ids: [freshMovie._id],
+          }),
+        ),
+      findOneAndUpdate,
+    };
+    const movieModel = {
+      find: vi.fn().mockReturnValue(makeQuery([freshMovie])),
+    };
+
+    const service = new SlidersService(sliderModel as never, movieModel as never);
+    const res = await service.refreshLatestSnapshot();
+
+    expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
+    expect(res.last_refreshed_at).toBeTruthy();
+    expect(res.next_refresh_at).toBeTruthy();
+  });
 });

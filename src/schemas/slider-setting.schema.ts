@@ -16,6 +16,15 @@ export class SliderSetting extends Document {
 
   @Prop({ type: [{ type: MongooseSchema.Types.ObjectId, ref: 'Movie' }], default: [] })
   movie_ids: MongooseSchema.Types.ObjectId[];
+
+  @Prop({ type: Number, default: 48 })
+  refresh_interval_hours: number;
+
+  @Prop({ type: Date, default: null })
+  last_refreshed_at: Date | null;
+
+  @Prop({ type: [{ type: MongooseSchema.Types.ObjectId, ref: 'Movie' }], default: [] })
+  snapshot_movie_ids: MongooseSchema.Types.ObjectId[];
 }
 
 export const SliderSettingSchema = SchemaFactory.createForClass(SliderSetting);

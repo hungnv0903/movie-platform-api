@@ -36,6 +36,15 @@ export class SlidersController {
     return this.slidersService.updateHomeSlider(dto);
   }
 
+  @Post('admin/refresh')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('movie:update')
+  @ApiOperation({ summary: 'Chốt lại snapshot phim mới nhất cho slider trang chủ ngay lập tức (Admin)' })
+  refreshLatestSnapshot() {
+    return this.slidersService.refreshLatestSnapshot();
+  }
+
   @Post('admin/sync-backdrops')
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RoleGuard)
