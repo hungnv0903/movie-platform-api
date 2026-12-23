@@ -52,6 +52,8 @@ describe('SlidersService', () => {
 
     expect(res.mode).toBe('manual');
     expect(res.movies.map((m) => (m as { name: string }).name)).toEqual(['Movie B', 'Movie A']);
+    expect(res.last_refreshed_at).toBeNull();
+    expect(res.next_refresh_at).toBeNull();
   });
 
   it('falls back to latest movies if manual selection returns empty', async () => {
@@ -258,5 +260,20 @@ describe('SlidersService', () => {
     expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
     expect(res.last_refreshed_at).toBeTruthy();
     expect(res.next_refresh_at).toBeTruthy();
+  });
+
+  it('rejects refreshLatestSnapshot when slider mode is manual', async () => {
+    const findOneAndUpdate = vi.fn();
+    const sliderModel = {
+      findOne: vi.fn().mockReturnValue(
+        makeQuery({ mode: 'manual', limit: 6, movie_ids: [new Types.ObjectId()], refresh_interval_hours: 48 }),
+      ),
+      findOneAndUpdate,
+    };
+    const movieModel = { find: vi.fn() };
+
+    const service = new SlidersService(sliderModel as never, movieModel as never);
+    await expect(service.refreshLatestSnapshot()).rejects.toThrow(BadRequestException);
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
   });
 });

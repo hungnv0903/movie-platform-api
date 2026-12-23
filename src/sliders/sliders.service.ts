@@ -213,9 +213,10 @@ export class SlidersService {
     const publicManual = selectedMovies.filter((m) => m.is_public !== false).slice(0, limit);
 
     let movies = publicManual;
-    let effectiveLastRefreshedAt: Date | null = setting.lastRefreshedAt;
+    const isUsingManual = mode === 'manual' && publicManual.length > 0;
+    let effectiveLastRefreshedAt: Date | null = isUsingManual ? null : setting.lastRefreshedAt;
 
-    if (!(mode === 'manual' && publicManual.length > 0)) {
+    if (!isUsingManual) {
       const resolved = await this.resolveLatestMoviesWithInterval(setting);
       movies = resolved.movies;
       effectiveLastRefreshedAt = resolved.lastRefreshedAt;
@@ -228,7 +229,7 @@ export class SlidersService {
       refresh_interval_hours: refreshIntervalHours,
       last_refreshed_at: effectiveLastRefreshedAt ? effectiveLastRefreshedAt.toISOString() : null,
       next_refresh_at:
-        mode === 'latest'
+        !isUsingManual
           ? this.computeNextRefreshAt(effectiveLastRefreshedAt, refreshIntervalHours)
           : null,
       selected_movies: selectedMovies,
@@ -238,6 +239,9 @@ export class SlidersService {
 
   async refreshLatestSnapshot() {
     const setting = await this.getOrDefaultSetting();
+    if (setting.mode === 'manual') {
+      throw new BadRequestException('Chu kỳ đổi slider chỉ áp dụng ở chế độ Phim mới nhất');
+    }
     await this.saveLatestSnapshot(setting.limit);
     await bumpCacheVersion(this.cacheManager, SLIDER_CACHE_NAMESPACE);
     return this.getAdminSlider();
