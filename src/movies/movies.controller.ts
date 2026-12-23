@@ -152,6 +152,17 @@ export class MoviesController {
     return this.moviesService.syncBackdrop(id, force === 'true');
   }
 
+  @Post(':id/check-stream')
+  @ApiOperation({ summary: 'Kiểm tra tình trạng link m3u8 của phim (Admin)' })
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Permissions('movie:update')
+  @ApiParam({ name: 'id', required: true, description: 'ID của phim' })
+  @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Số tập mẫu cần kiểm tra (1-12, mặc định 6)' })
+  checkStream(@Param('id') id: string, @Query('limit') limit?: string) {
+    return this.moviesService.checkStreams(id, limit ? Number(limit) : 6);
+  }
+
   @Delete(':id')
   @ApiOperation({ summary: 'Xóa phim theo ID (Admin)' })
   @ApiBearerAuth()

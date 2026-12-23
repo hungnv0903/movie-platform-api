@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { MoviesService, shiftDateKey, formatDateKeyVN } from './movies.service.js';
+import {
+  MoviesService,
+  shiftDateKey,
+  formatDateKeyVN,
+  isSafeExternalHttpUrl,
+} from './movies.service.js';
 
 function createFindChain(items: any[] = []) {
   const chain: any = {
@@ -229,5 +234,58 @@ describe('MoviesService', () => {
     await expect(
       svc.getViewStats({ from: '2024-01-01', to: '2026-12-23' }),
     ).rejects.toThrow('tối đa');
+  });
+
+  it('validates external stream URLs against SSRF targets', () => {
+    expect(isSafeExternalHttpUrl('https://s1.phim1280.tv/2026/video/index.m3u8')).toBe(true);
+    expect(isSafeExternalHttpUrl('http://cdn.example.com/stream.m3u8')).toBe(true);
+    expect(isSafeExternalHttpUrl('http://localhost:3000/secret')).toBe(false);
+    expect(isSafeExternalHttpUrl('http://127.0.0.1/health')).toBe(false);
+    expect(isSafeExternalHttpUrl('http://169.254.169.254/latest/meta-data')).toBe(false);
+    expect(isSafeExternalHttpUrl('http://10.0.0.5/internal')).toBe(false);
+    expect(isSafeExternalHttpUrl('file:///etc/passwd')).toBe(false);
+    expect(isSafeExternalHttpUrl('not-a-url')).toBe(false);
+  });
+
+  it('checks sample episode m3u8 URLs and reports ok/broken counts', async () => {
+    const validId = '507f1f77bcf86cd799439011';
+    movieModel.findById = vi.fn().mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        lean: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue({
+            _id: validId,
+            name: 'Phim Test',
+            slug: 'phim-test',
+            episodes: [
+              {
+                server_name: 'Vietsub #1',
+                server_data: [
+                  { name: 'Tập 1', slug: 'tap-1', link_m3u8: 'https://cdn.example.com/ok.m3u8' },
+                  { name: 'Tập 2', slug: 'tap-2', link_m3u8: 'https://cdn.example.com/bad.m3u8' },
+                  { name: 'Tập 3', slug: 'tap-3', link_m3u8: 'http://127.0.0.1/blocked.m3u8' },
+                ],
+              },
+            ],
+          }),
+        }),
+      }),
+    });
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers() } as Response)
+      .mockResolvedValueOnce({ ok: false, status: 404, headers: new Headers() } as Response);
+
+    try {
+      const res = await service.checkStreams(validId, 6);
+      expect(res.totalEpisodes).toBe(3);
+      expect(res.checked).toBe(3);
+      expect(res.ok).toBe(1);
+      expect(res.broken).toBe(2);
+      expect(res.items[2].error).toContain('SSRF');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

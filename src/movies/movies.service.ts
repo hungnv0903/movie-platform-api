@@ -109,6 +109,68 @@ function formatDayMonth(dateKey: string): string {
   return `${dd}/${mm}`;
 }
 
+export function isSafeExternalHttpUrl(rawUrl: string): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return false;
+  if (
+    host === 'localhost' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.startsWith('fe80:') ||
+    host.startsWith('fc') && host.includes(':') ||
+    host.startsWith('fd') && host.includes(':')
+  ) {
+    return false;
+  }
+  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const [a, b] = [Number(ipv4Match[1]), Number(ipv4Match[2])];
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export interface StreamCheckItemResult {
+  serverName: string;
+  episodeName: string;
+  episodeSlug: string;
+  url: string;
+  ok: boolean;
+  status: number | null;
+  latencyMs: number;
+  error?: string;
+}
+
+export interface MovieStreamCheckResult {
+  movieId: string;
+  slug: string;
+  name: string;
+  totalEpisodes: number;
+  checked: number;
+  ok: number;
+  broken: number;
+  items: StreamCheckItemResult[];
+}
+
 @Injectable()
 export class MoviesService {
   constructor(
@@ -598,6 +660,117 @@ export class MoviesService {
       status: 'not_found' as const,
       backdrop_url: movie.backdrop_url || null,
       message: 'Không tìm thấy ảnh nền phù hợp trên TMDB',
+    };
+  }
+
+  async checkStreams(id: string, maxSamples = 6): Promise<MovieStreamCheckResult> {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new BadRequestException('ID phim không hợp lệ');
+    }
+    const movie = await this.movieModel
+      .findById(id)
+      .select('name slug episodes')
+      .lean()
+      .exec();
+    if (!movie) {
+      throw new NotFoundException(`Phim với ID ${id} không tồn tại`);
+    }
+
+    const limit = Math.min(12, Math.max(1, Number(maxSamples) || 6));
+    const allEpisodes: Array<{
+      serverName: string;
+      episodeName: string;
+      episodeSlug: string;
+      url: string;
+    }> = [];
+
+    for (const server of movie.episodes || []) {
+      for (const ep of server.server_data || []) {
+        const url = ep.link_m3u8?.trim();
+        if (url) {
+          allEpisodes.push({
+            serverName: server.server_name || 'Server',
+            episodeName: ep.name || ep.slug || 'Tập',
+            episodeSlug: ep.slug || '',
+            url,
+          });
+        }
+      }
+    }
+
+    // Pick evenly spaced sample episodes when movie has many episodes
+    const sampled =
+      allEpisodes.length <= limit
+        ? allEpisodes
+        : Array.from({ length: limit }, (_, idx) => {
+            const pick = Math.round((idx * (allEpisodes.length - 1)) / Math.max(1, limit - 1));
+            return allEpisodes[pick];
+          });
+
+    const probe = async (url: string): Promise<{ ok: boolean; status: number | null; latencyMs: number; error?: string }> => {
+      if (!isSafeExternalHttpUrl(url)) {
+        return { ok: false, status: null, latencyMs: 0, error: 'URL không hợp lệ hoặc bị chặn (SSRF)' };
+      }
+      const start = Date.now();
+      let currentUrl = url;
+      try {
+        for (let redirects = 0; redirects < 3; redirects++) {
+          let res = await fetch(currentUrl, {
+            method: 'HEAD',
+            redirect: 'manual',
+            signal: AbortSignal.timeout(5000),
+          });
+          if (res.status === 405 || res.status === 403) {
+            res = await fetch(currentUrl, {
+              method: 'GET',
+              headers: { Range: 'bytes=0-255' },
+              redirect: 'manual',
+              signal: AbortSignal.timeout(5000),
+            });
+          }
+          if (res.status >= 300 && res.status < 400) {
+            const location = res.headers.get('location');
+            if (!location) {
+              return { ok: false, status: res.status, latencyMs: Date.now() - start, error: 'Redirect thiếu Location' };
+            }
+            const nextUrl = new URL(location, currentUrl).toString();
+            if (!isSafeExternalHttpUrl(nextUrl)) {
+              return { ok: false, status: res.status, latencyMs: Date.now() - start, error: 'Redirect tới địa chỉ bị chặn' };
+            }
+            currentUrl = nextUrl;
+            continue;
+          }
+          return {
+            ok: res.ok,
+            status: res.status,
+            latencyMs: Date.now() - start,
+            error: res.ok ? undefined : `HTTP ${res.status}`,
+          };
+        }
+        return { ok: false, status: null, latencyMs: Date.now() - start, error: 'Quá nhiều lượt redirect' };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Lỗi kết nối';
+        return { ok: false, status: null, latencyMs: Date.now() - start, error: msg };
+      }
+    };
+
+    const items: StreamCheckItemResult[] = await Promise.all(
+      sampled.map(async (ep) => {
+        const result = await probe(ep.url);
+        return { ...ep, ...result };
+      }),
+    );
+
+    const okCount = items.filter((item) => item.ok).length;
+    return {
+      movieId: String(movie._id),
+      slug: movie.slug,
+      name: movie.name,
+      totalEpisodes: allEpisodes.length,
+      checked: items.length,
+      ok: okCount,
+      broken: items.length - okCount,
+      items,
     };
   }
 }
