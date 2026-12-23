@@ -14,9 +14,25 @@ describe('extractJwtFromRequest', () => {
   it('falls back to access_token cookie when no Bearer header is present', () => {
     const req = {
       headers: {},
-      cookies: { access_token: 'user-cookie-token' },
+      cookies: { access_token: 'user-cookie-token', admin_access_token: 'admin-cookie-token' },
     } as unknown as Request;
     expect(extractJwtFromRequest(req)).toBe('user-cookie-token');
+  });
+
+  it('uses admin_access_token cookie when X-Auth-Client is admin', () => {
+    const req = {
+      headers: { 'x-auth-client': 'admin' },
+      cookies: { access_token: 'user-cookie-token', admin_access_token: 'admin-cookie-token' },
+    } as unknown as Request;
+    expect(extractJwtFromRequest(req)).toBe('admin-cookie-token');
+  });
+
+  it('does not fall back to web access_token cookie for admin scope', () => {
+    const req = {
+      headers: { 'x-auth-client': 'admin' },
+      cookies: { access_token: 'user-cookie-token' },
+    } as unknown as Request;
+    expect(extractJwtFromRequest(req)).toBeNull();
   });
 
   it('returns null when neither Bearer header nor cookie is present', () => {

@@ -39,6 +39,7 @@ describe('AuthService', () => {
         select: vi.fn().mockReturnValue({
           exec: vi.fn().mockResolvedValue({
             _id: { toString: () => userId },
+            username: 'admin-fresh',
             email: 'fresh@example.com',
             role: 'admin',
             is_active: true,
@@ -50,6 +51,12 @@ describe('AuthService', () => {
 
       expect(result.access_token).toBe('new-access-token');
       expect(result.refresh_token).toBe('new-refresh-token');
+      expect(result.user).toEqual({
+        id: expect.anything(),
+        username: 'admin-fresh',
+        email: 'fresh@example.com',
+        role: 'admin',
+      });
       expect(jwtService.sign).toHaveBeenCalledWith({
         sub: userId,
         email: 'fresh@example.com',

@@ -1,9 +1,23 @@
-import type { CookieOptions, Response } from 'express';
+import type { CookieOptions, Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { parseDurationMs } from '../config/env.js';
 
+export type AuthClientScope = 'web' | 'admin';
+
 const DEFAULT_ACCESS_TTL_MS = 15 * 60 * 1000;
 const DEFAULT_REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function resolveAuthClientScope(req?: Request): AuthClientScope {
+  const raw = req?.headers?.['x-auth-client'];
+  const value = (Array.isArray(raw) ? raw[0] : raw)?.trim().toLowerCase();
+  return value === 'admin' ? 'admin' : 'web';
+}
+
+export function getAuthCookieNames(scope: AuthClientScope = 'web') {
+  return scope === 'admin'
+    ? { access: 'admin_access_token', refresh: 'admin_refresh_token' }
+    : { access: 'access_token', refresh: 'refresh_token' };
+}
 
 function resolveBaseCookieOptions(): CookieOptions {
   const isProd = process.env.NODE_ENV === 'production';
@@ -26,8 +40,10 @@ export function setAuthCookies(
   configService: ConfigService,
   accessToken: string,
   refreshToken: string,
+  scope: AuthClientScope = 'web',
 ) {
   const base = resolveBaseCookieOptions();
+  const names = getAuthCookieNames(scope);
   const accessMaxAge = parseDurationMs(
     configService.get<string>('JWT_ACCESS_TOKEN_EXPIRES_IN'),
     DEFAULT_ACCESS_TTL_MS,
@@ -37,12 +53,13 @@ export function setAuthCookies(
     DEFAULT_REFRESH_TTL_MS,
   );
 
-  res.cookie('access_token', accessToken, { ...base, maxAge: accessMaxAge });
-  res.cookie('refresh_token', refreshToken, { ...base, maxAge: refreshMaxAge });
+  res.cookie(names.access, accessToken, { ...base, maxAge: accessMaxAge });
+  res.cookie(names.refresh, refreshToken, { ...base, maxAge: refreshMaxAge });
 }
 
-export function clearAuthCookies(res: Response) {
+export function clearAuthCookies(res: Response, scope: AuthClientScope = 'web') {
   const base = resolveBaseCookieOptions();
-  res.clearCookie('access_token', base);
-  res.clearCookie('refresh_token', base);
+  const names = getAuthCookieNames(scope);
+  res.clearCookie(names.access, base);
+  res.clearCookie(names.refresh, base);
 }

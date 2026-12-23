@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { Strategy } from 'passport-jwt';
 import { Request } from 'express';
+import { getAuthCookieNames, resolveAuthClientScope } from './auth-cookies.js';
 
 export function extractJwtFromRequest(req: Request): string | null {
   // Ưu tiên Authorization Bearer header trước (tránh xung đột cookie khi cùng trình duyệt
@@ -12,7 +13,9 @@ export function extractJwtFromRequest(req: Request): string | null {
     const bearerToken = authHeader.substring(7).trim();
     if (bearerToken) return bearerToken;
   }
-  const cookieToken = req.cookies?.access_token;
+  const scope = resolveAuthClientScope(req);
+  const cookieNames = getAuthCookieNames(scope);
+  const cookieToken = req.cookies?.[cookieNames.access];
   if (cookieToken) return cookieToken;
   return null;
 }

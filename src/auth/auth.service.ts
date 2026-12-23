@@ -104,7 +104,7 @@ export class AuthService {
         throw new UnauthorizedException('Refresh token không hợp lệ hoặc đã hết hạn');
       }
 
-      const user = await this.userModel.findById(sub).select('email role is_active').exec();
+      const user = await this.userModel.findById(sub).select('username email role is_active').exec();
       if (!user || user.is_active === false) {
         throw new UnauthorizedException('Tài khoản không tồn tại hoặc đã bị vô hiệu hóa');
       }
@@ -118,6 +118,12 @@ export class AuthService {
         message: 'Làm mới token thành công',
         access_token,
         refresh_token,
+        user: {
+          id: user._id,
+          username: user.username,
+          email: user.email,
+          role: user.role,
+        },
       };
     } catch (err) {
       if (err instanceof UnauthorizedException) {
