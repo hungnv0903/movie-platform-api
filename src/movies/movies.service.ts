@@ -254,15 +254,32 @@ export class MoviesService {
 
     if (category) {
       if (Types.ObjectId.isValid(category)) {
-        query.category = new Types.ObjectId(category);
+        const catObjId = new Types.ObjectId(category);
+        const cat = await this.categoryModel
+          .findOne({ _id: catObjId })
+          .select('_id slug is_public')
+          .lean();
+        if (is_public !== 'all' && cat?.is_public === false) {
+          query.category = new Types.ObjectId(); // Hidden category
+        } else if (cat?.slug === 'chieu-rap') {
+          query.$and = query.$and || [];
+          query.$and.push({ $or: [{ chieurap: true }, { category: catObjId }] });
+        } else {
+          query.category = catObjId;
+        }
       } else {
         const catFilter: Record<string, unknown> = { slug: category };
         if (is_public !== 'all') {
           catFilter.is_public = { $ne: false };
         }
-        const cat = await this.categoryModel.findOne(catFilter).select('_id').lean();
+        const cat = await this.categoryModel.findOne(catFilter).select('_id slug').lean();
         if (cat) {
-          query.category = cat._id;
+          if (cat.slug === 'chieu-rap') {
+            query.$and = query.$and || [];
+            query.$and.push({ $or: [{ chieurap: true }, { category: cat._id }] });
+          } else {
+            query.category = cat._id;
+          }
         } else {
           query.category = new Types.ObjectId(); // Non-matching fallback
         }

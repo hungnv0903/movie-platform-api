@@ -71,6 +71,35 @@ describe('MoviesService', () => {
     );
   });
 
+  it('matches chieurap: true movies when filtering by Chiếu Rạp category ID or slug', async () => {
+    const chieuRapId = '507f1f77bcf86cd799439022';
+    const chain = createFindChain([]);
+    movieModel.find.mockReturnValue(chain);
+    categoryModel.findOne.mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        lean: vi.fn().mockResolvedValue({
+          _id: chieuRapId,
+          slug: 'chieu-rap',
+          is_public: true,
+        }),
+      }),
+    });
+
+    await service.findAll({ category: chieuRapId, is_public: 'all' });
+
+    const byIdQuery = movieModel.find.mock.calls[0][0];
+    expect(byIdQuery.$and).toEqual([
+      { $or: [{ chieurap: true }, { category: expect.anything() }] },
+    ]);
+
+    await service.findAll({ category: 'chieu-rap' });
+
+    const bySlugQuery = movieModel.find.mock.calls[1][0];
+    expect(bySlugQuery.$and).toEqual([
+      { $or: [{ chieurap: true }, { category: chieuRapId }] },
+    ]);
+  });
+
   it('escapes regex metacharacters in keyword filter', async () => {
     const chain = createFindChain([]);
     movieModel.find.mockReturnValue(chain);
