@@ -224,6 +224,8 @@ export class CrawlerService {
       await safeCacheSet(this.cacheManager, cacheKey, syncResult, RECENT_MOVIES_CACHE_TTL_SECONDS);
       if (syncedCount > 0) {
         await bumpCacheVersion(this.cacheManager, 'movies');
+        await bumpCacheVersion(this.cacheManager, 'categories');
+        await bumpCacheVersion(this.cacheManager, 'countries');
         await safeCacheDel(this.cacheManager, 'categories:all');
         await safeCacheDel(this.cacheManager, 'countries:all');
         await bumpCacheVersion(this.cacheManager, 'actors');
@@ -291,6 +293,8 @@ export class CrawlerService {
       const syncedCount = results.filter((r) => r.synced).length;
       if (syncedCount > 0) {
         await bumpCacheVersion(this.cacheManager, 'movies');
+        await bumpCacheVersion(this.cacheManager, 'categories');
+        await bumpCacheVersion(this.cacheManager, 'countries');
         await safeCacheDel(this.cacheManager, 'categories:all');
         await safeCacheDel(this.cacheManager, 'countries:all');
         await bumpCacheVersion(this.cacheManager, 'actors');
@@ -400,6 +404,8 @@ export class CrawlerService {
       const syncedCount = results.filter((r) => r.synced).length;
       if (syncedCount > 0) {
         await bumpCacheVersion(this.cacheManager, 'movies');
+        await bumpCacheVersion(this.cacheManager, 'categories');
+        await bumpCacheVersion(this.cacheManager, 'countries');
         await safeCacheDel(this.cacheManager, 'categories:all');
         await safeCacheDel(this.cacheManager, 'countries:all');
         await bumpCacheVersion(this.cacheManager, 'actors');
@@ -515,6 +521,8 @@ export class CrawlerService {
       const syncedCount = results.filter((r) => r.synced).length;
       if (syncedCount > 0) {
         await bumpCacheVersion(this.cacheManager, 'movies');
+        await bumpCacheVersion(this.cacheManager, 'categories');
+        await bumpCacheVersion(this.cacheManager, 'countries');
         await safeCacheDel(this.cacheManager, 'categories:all');
         await safeCacheDel(this.cacheManager, 'countries:all');
         await bumpCacheVersion(this.cacheManager, 'actors');
@@ -595,7 +603,7 @@ export class CrawlerService {
         for (const cat of (movieData.category || []) as PhimApiTaxonomyItem[]) {
           const category = await this.categoryModel.findOneAndUpdate(
             { slug: cat.slug },
-            { name: cat.name, slug: cat.slug },
+            { $set: { name: cat.name, slug: cat.slug }, $setOnInsert: { is_public: true } },
             { upsert: true, returnDocument: 'after' },
           );
           catIds.push(category._id);
@@ -605,7 +613,7 @@ export class CrawlerService {
         for (const cnt of (movieData.country || []) as PhimApiTaxonomyItem[]) {
           const country = await this.countryModel.findOneAndUpdate(
             { slug: cnt.slug },
-            { name: cnt.name, slug: cnt.slug },
+            { $set: { name: cnt.name, slug: cnt.slug }, $setOnInsert: { is_public: true } },
             { upsert: true, returnDocument: 'after' },
           );
           countIds.push(country._id);
@@ -732,7 +740,10 @@ export class CrawlerService {
             try {
               await this.categoryModel.findOneAndUpdate(
                 { slug: cat.slug },
-                { name: cat.name, slug: cat.slug, description: cat.description },
+                {
+                  $set: { name: cat.name, slug: cat.slug, description: cat.description },
+                  $setOnInsert: { is_public: true },
+                },
                 { upsert: true, returnDocument: 'after' },
               );
               return true;
@@ -761,7 +772,10 @@ export class CrawlerService {
             try {
               await this.countryModel.findOneAndUpdate(
                 { slug: cnt.slug },
-                { name: cnt.name, slug: cnt.slug, description: cnt.description },
+                {
+                  $set: { name: cnt.name, slug: cnt.slug, description: cnt.description },
+                  $setOnInsert: { is_public: true },
+                },
                 { upsert: true, returnDocument: 'after' },
               );
               return true;
@@ -775,6 +789,8 @@ export class CrawlerService {
         countFailed = countResults.length - countSynced;
       }
 
+      await bumpCacheVersion(this.cacheManager, 'categories');
+      await bumpCacheVersion(this.cacheManager, 'countries');
       await safeCacheDel(this.cacheManager, 'categories:all');
       await safeCacheDel(this.cacheManager, 'countries:all');
 

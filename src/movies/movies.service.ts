@@ -256,7 +256,11 @@ export class MoviesService {
       if (Types.ObjectId.isValid(category)) {
         query.category = new Types.ObjectId(category);
       } else {
-        const cat = await this.categoryModel.findOne({ slug: category }).select('_id').lean();
+        const catFilter: Record<string, unknown> = { slug: category };
+        if (is_public !== 'all') {
+          catFilter.is_public = { $ne: false };
+        }
+        const cat = await this.categoryModel.findOne(catFilter).select('_id').lean();
         if (cat) {
           query.category = cat._id;
         } else {
@@ -269,7 +273,11 @@ export class MoviesService {
       if (Types.ObjectId.isValid(country)) {
         query.country = new Types.ObjectId(country);
       } else {
-        const ctry = await this.countryModel.findOne({ slug: country }).select('_id').lean();
+        const ctryFilter: Record<string, unknown> = { slug: country };
+        if (is_public !== 'all') {
+          ctryFilter.is_public = { $ne: false };
+        }
+        const ctry = await this.countryModel.findOne(ctryFilter).select('_id').lean();
         if (ctry) {
           query.country = ctry._id;
         } else {

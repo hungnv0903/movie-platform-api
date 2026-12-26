@@ -1,5 +1,5 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, UseGuards } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiParam, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
+import { Controller, Get, Post, Put, Delete, Param, Query, Body, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiParam, ApiQuery, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import { CountriesService } from './countries.service.js';
 import { CreateCountryDto, UpdateCountryDto } from './dto/country.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
@@ -12,9 +12,17 @@ export class CountriesController {
   constructor(private readonly countriesService: CountriesService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Lấy danh sách tất cả các Quốc gia phim' })
-  findAll() {
-    return this.countriesService.findAll();
+  @ApiOperation({ summary: 'Lấy danh sách Quốc gia phim (mặc định chỉ lấy công khai)' })
+  @ApiQuery({
+    name: 'is_public',
+    required: false,
+    type: String,
+    description: 'Lọc trạng thái công khai (true, false, all). Mặc định: true',
+  })
+  findAll(@Query('is_public') isPublic?: string) {
+    const parsed: boolean | 'all' =
+      isPublic === 'all' ? 'all' : isPublic === 'false' ? false : true;
+    return this.countriesService.findAll(parsed);
   }
 
   @Get(':id')

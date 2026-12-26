@@ -5,9 +5,16 @@ import type { Cache } from 'cache-manager';
 import { Model, Types } from 'mongoose';
 import { Category } from '../schemas/category.schema.js';
 import { CreateCategoryDto, UpdateCategoryDto } from './dto/category.dto.js';
-import { safeCacheGet, safeCacheSet, safeCacheDel } from '../utils/cache.js';
+import {
+  safeCacheGet,
+  safeCacheSet,
+  safeCacheDel,
+  getCacheVersion,
+  bumpCacheVersion,
+} from '../utils/cache.js';
 
-const CATEGORIES_CACHE_KEY = 'categories:all';
+const CATEGORIES_CACHE_NAMESPACE = 'categories';
+const LEGACY_CATEGORIES_CACHE_KEY = 'categories:all';
 const CATEGORIES_CACHE_TTL_SECONDS = 300;
 
 @Injectable()
@@ -17,11 +24,29 @@ export class CategoriesService {
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
   ) {}
 
-  async findAll() {
-    const cached = await safeCacheGet(this.cacheManager, CATEGORIES_CACHE_KEY);
+  private async invalidateCache() {
+    await Promise.all([
+      bumpCacheVersion(this.cacheManager, CATEGORIES_CACHE_NAMESPACE),
+      bumpCacheVersion(this.cacheManager, 'movies'),
+      safeCacheDel(this.cacheManager, LEGACY_CATEGORIES_CACHE_KEY),
+    ]);
+  }
+
+  async findAll(isPublic: boolean | 'all' = true) {
+    const version = await getCacheVersion(this.cacheManager, CATEGORIES_CACHE_NAMESPACE);
+    const cacheKey = `categories:list:v${version}:${String(isPublic)}`;
+    const cached = await safeCacheGet(this.cacheManager, cacheKey);
     if (cached) return cached;
-    const items = await this.categoryModel.find().sort({ name: 1 }).exec();
-    await safeCacheSet(this.cacheManager, CATEGORIES_CACHE_KEY, items, CATEGORIES_CACHE_TTL_SECONDS);
+
+    const filter: Record<string, unknown> =
+      isPublic === 'all'
+        ? {}
+        : isPublic === false
+          ? { is_public: false }
+          : { is_public: { $ne: false } };
+
+    const items = await this.categoryModel.find(filter).sort({ name: 1 }).lean().exec();
+    await safeCacheSet(this.cacheManager, cacheKey, items, CATEGORIES_CACHE_TTL_SECONDS);
     return items;
   }
 
@@ -37,7 +62,7 @@ export class CategoriesService {
   async create(dto: CreateCategoryDto) {
     const item = new this.categoryModel(dto);
     const saved = await item.save();
-    await safeCacheDel(this.cacheManager, CATEGORIES_CACHE_KEY);
+    await this.invalidateCache();
     return saved;
   }
 
@@ -45,9 +70,18 @@ export class CategoriesService {
     if (!Types.ObjectId.isValid(id)) {
       throw new BadRequestException('ID thể loại không hợp lệ');
     }
-    const item = await this.categoryModel.findByIdAndUpdate(id, dto, { returnDocument: 'after' }).exec();
+    const updatePayload: Record<string, unknown> = {};
+    if (dto.name !== undefined) updatePayload.name = dto.name;
+    if (dto.slug !== undefined) updatePayload.slug = dto.slug;
+    if (dto.description !== undefined) updatePayload.description = dto.description;
+    if (dto.is_public !== undefined) updatePayload.is_public = dto.is_public;
+
+    const item = await this.categoryModel
+      .findByIdAndUpdate(id, { $set: updatePayload }, { returnDocument: 'after' })
+      .lean()
+      .exec();
     if (!item) throw new NotFoundException(`Thể loại với ID ${id} không tồn tại`);
-    await safeCacheDel(this.cacheManager, CATEGORIES_CACHE_KEY);
+    await this.invalidateCache();
     return item;
   }
 
@@ -57,7 +91,7 @@ export class CategoriesService {
     }
     const item = await this.categoryModel.findByIdAndDelete(id).exec();
     if (!item) throw new NotFoundException(`Thể loại với ID ${id} không tồn tại`);
-    await safeCacheDel(this.cacheManager, CATEGORIES_CACHE_KEY);
+    await this.invalidateCache();
     return { success: true, message: 'Đã xóa thể loại thành công' };
   }
 }
